@@ -1,0 +1,75 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>terminal</title>
+<style>
+body{background:#000;color:#6f6;font:18px/1.5 "Courier New",monospace;max-width:720px;margin:auto;padding:20px}
+button,input,a{font:inherit;color:#6f6;background:#000;border:1px solid #6f6;padding:4px 10px;margin:4px;text-decoration:none;cursor:pointer}
+p{white-space:pre-wrap}dialog{background:#001500;color:#6f6;border:2px solid #6f6;max-width:600px}
+iframe{width:100%;height:420px;background:#fff;border:1px solid #6f6}
+</style>
+<main id="screen"></main><dialog id="eula"></dialog>
+<script>
+// ===== EDIT THIS =====
+const API = "https://lkhwamkarwgmcyrxjrvu.supabase.co/functions/v1/smart-api";
+const INTRO = `I’m sure you remember, but in case you’re new here, let me remind you of this torturous little game of mine!
+This is designed to be fun and amusing (for me ofc).
+You can get outside help at any time, and if you are truly stuck maybe I would be willing to help you out.
+There will be a big prize at the end of this, so don’t expect me to make this easy.
+This was a lot of fun for me to make and I hope you have some fun too.
+Cheating is 100% acceptable. If you find something that I forgot to cover in the source code, or inspect element, chances are I left it there on purpose.
+
+There is only one rule*: Don’t hate the game, hate the player :3
+
+I wish you the best of luck my friend, you are most definitely going to need it this time around!`;
+// ======================
+const KEY="hunt-save", $=id=>document.getElementById(id), screen=$("screen"), box=$("eula");
+let save={token:null,read:[]}, state={puzzles:[],mail:[],name:""};
+try{save=JSON.parse(localStorage.getItem(KEY))||save}catch(e){}
+function store(){try{localStorage.setItem(KEY,JSON.stringify(save))}catch(e){}}
+async function api(action,data={}){const r=await fetch(API,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,token:save.token,...data})});
+  if(!r.ok&&r.status!==401)throw new Error(r.status);return r.json()}
+function download(name,content=""){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content]));a.download=name;a.click()}
+function el(tag,text,parent=screen,click){const e=document.createElement(tag);e.textContent=text;if(click)e.onclick=click;parent.append(e);return e}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function type(node,text){let skip=false;const s=()=>skip=true;addEventListener("click",s);
+  for(let i=0;i<text.length&&!skip;i++){node.textContent+=text[i];await wait(20)}
+  node.textContent=text;removeEventListener("click",s)}
+function boot(){screen.textContent="";el("button","[ power ]",screen,async()=>{
+  screen.textContent="";const p=el("p","");
+  for(let i=0;i<24;i++){p.textContent="searching for signal "+"▮".repeat(i%12<6?i%12+1:12-i%12);await wait(120)}
+  p.textContent="signal found";await wait(900);intro()})}
+async function intro(){screen.textContent="";el("h1","Miss me so soon?");
+  await type(el("p",""),"I've been away for quite some time, but now I'm back!");await type(el("p",""),INTRO);
+  el("button","Read and Accept EULA",screen,eula)}
+
+function eula(){box.textContent="";el("p","The following is an End User License Agreement, this is legally binding. All users MUST abide by and happily consent to the following:",box);
+  const inputs=["promise to have fun,","promise not to get mad at the creator in any way,","promise to not engage in any form of cyber attack on this website,","solemnly swear that I am who I say I am,","recognize that breach of anything aforementioned may result in immediate termination of life."].map(t=>{
+    const row=el("p","I ",box),i=el("input","",row);i.setAttribute("aria-label","your name");row.append(" "+t);return i});
+  const out=document.createElement("p");
+  el("button","Submit",box,async()=>{const v=inputs.map(i=>i.value.trim().toLowerCase());
+    if(v.every(x=>x===v[0])&&v[0]){const r=await api("login",{name:v[0]});if(r.token){save.token=r.token;store();out.textContent="Thank you :)";setTimeout(()=>{box.close();home()},1200);return}}
+    out.textContent="You cannot deceive me, you must answer truthfully"});
+  el("button","Close",box,()=>box.close());box.append(out);el("p","> _",box);box.showModal()}
+
+function page(title){screen.textContent="";el("button","< back",screen,home);el("h2",title)}
+async function home(){state=await api("state");if(state.error){save={token:null,read:[]};store();return boot()}
+  screen.textContent="";el("h1","Hello!");
+  el("button",`Mail (${state.mail.filter(m=>!save.read.includes(m.id)).length})`,screen,mail);el("button","File explorer",screen,files)}
+function mail(){page("Mail");[...state.mail].reverse().forEach(m=>el("button",(save.read.includes(m.id)?"":"* ")+m.subject,screen,()=>{
+  if(!save.read.includes(m.id)){save.read.push(m.id);store()}
+  page(m.subject);el("p",m.body.replace("{name}",state.name));
+  if(m.file)el("button","Download "+m.file,screen,()=>download(m.file))}))}
+let frame,openId;
+async function open(p){const r=await api("open",{id:p.id});page(p.title);openId=p.id;frame=el("iframe","");frame.sandbox="allow-scripts";frame.srcdoc=r.html}
+addEventListener("message",async e=>{if(!frame||e.source!==frame.contentWindow||typeof e.data?.answer!=="string")return;
+  const r=await api("answer",{id:openId,answer:e.data.answer});
+  if(r.file){download(r.file,r.content);frame.contentWindow.postMessage("Correct. Check your downloads.","*")}
+  else frame.contentWindow.postMessage("Nope.","*")});
+function files(){page("File explorer");state.puzzles.forEach(p=>el("button",p.title,screen,()=>open(p)));
+  el("p","Upload a file:");const up=el("input",""),msg=el("p","");up.type="file";
+  up.onchange=async()=>{if(!up.files[0])return;
+    const filename=up.files[0].name.replace(/ ?\(\d+\)(?=\.html$)/i,"");  // only the name is sent
+    if(!(await api("unlock",{filename})).ok){msg.textContent="File not recognised.";return}
+    state=await api("state");files()}}
+
+if(location.hash==="#reset"){try{localStorage.removeItem(KEY)}catch(e){}save={token:null,read:[]};history.replaceState(null,"",location.pathname)}
+save.token?home():boot();
+</script>
