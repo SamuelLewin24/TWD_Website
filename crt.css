@@ -1,0 +1,32 @@
+/* screen: all content lives inside the tube */
+:root{--gap:3vmin;--round:5vmin}
+html,body{height:100%;overflow:hidden}
+body{margin:0;max-width:none;padding:0;background:#000;text-shadow:0 0 6px #2c6a}
+main#screen{position:fixed;inset:var(--gap);overflow:auto;border-radius:var(--round);box-sizing:border-box;
+  padding:6vmin max(6vmin,calc(50% - 360px));background:radial-gradient(ellipse at center,#0d2b1a,#031008 70%,#010603)}
+body::before,html::before,html::after{content:"";position:fixed;inset:var(--gap);pointer-events:none;
+  clip-path:inset(0 round var(--round))}
+body::before{z-index:50;background:repeating-linear-gradient(transparent 0 2px,#0004 2px 4px)}
+body::after{content:"";position:fixed;inset:var(--gap);z-index:51;pointer-events:none;border-radius:var(--round);
+  box-shadow:inset 0 0 12vmin #000c,0 0 0 100vmax #000}
+/* faint background loop: grain and a slow rolling band */
+html::before{z-index:49;opacity:.05;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.8' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");animation:grain .6s steps(3) infinite}
+html::after{z-index:49;background:linear-gradient(transparent,#6f61,transparent) no-repeat;background-size:100% 18%;animation:sweep 9s linear infinite}
+@keyframes grain{33%{background-position:37px 61px}66%{background-position:83px 19px}}
+@keyframes sweep{from{background-position:0 -25%}to{background-position:0 125%}}
+dialog{box-sizing:border-box;width:min(600px,85vw);max-height:80vh;border-radius:3vmin;
+  background:repeating-linear-gradient(#04200f 0 2px,#02140a 2px 4px);box-shadow:0 0 24px #2c65}
+dialog::backdrop{background:#0008}
+@media (prefers-reduced-motion:reduce){html::before,html::after{animation:none}}
+
+/* power-on: the real screen itself opens, so nothing has to fade between */
+#flash{position:fixed;inset:var(--gap);z-index:60;pointer-events:none;background:#cfe;opacity:0}
+main#screen,#flash,body::before,html::before,html::after{clip-path:inset(50% 50%)}
+html.on main#screen,html.on body::before,html.on::before,html.on::after{animation-name:power;animation-duration:1.2s;animation-fill-mode:forwards}
+html.on::before{animation:power 1.2s forwards,grain .6s steps(3) infinite}
+html.on::after{animation:power 1.2s forwards,sweep 9s 1.2s linear infinite}
+html.on #flash{animation:power 1.2s forwards,cool 1.6s forwards}
+@keyframes power{0%{clip-path:inset(calc(50% - 2px) 50% round 0px)}35%,50%{clip-path:inset(calc(50% - 2px) 0% round 0px)}100%{clip-path:inset(0% 0% round 5vmin)}}
+@keyframes cool{0%,45%{opacity:1}100%{opacity:0}}
+.status{position:absolute;inset:0;margin:auto;height:3em;text-align:center}
+@media (prefers-reduced-motion:reduce){html.on #flash{display:none}}

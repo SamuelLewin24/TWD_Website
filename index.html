@@ -5,20 +5,20 @@ button,input,a{font:inherit;color:#6f6;background:#000;border:1px solid #6f6;pad
 p{white-space:pre-wrap}dialog{background:#001500;color:#6f6;border:2px solid #6f6;max-width:600px}
 iframe{width:100%;height:420px;background:#fff;border:1px solid #6f6}
 </style>
+<link rel="stylesheet" href="crt.css">
+<div id="flash"></div>
 <main id="screen"></main><dialog id="eula"></dialog>
 <script>
 // ===== EDIT THIS =====
 const API = "https://lkhwamkarwgmcyrxjrvu.supabase.co/functions/v1/smart-api";
 const INTRO = `I’m sure you remember, but in case you’re new here, let me remind you of this torturous little game of mine!
-This is designed to be fun and amusing (for me ofc).
+This is designed to be fun and amusing (for me).
 You can get outside help at any time, and if you are truly stuck maybe I would be willing to help you out.
 There will be a big prize at the end of this, so don’t expect me to make this easy.
 This was a lot of fun for me to make and I hope you have some fun too.
 Cheating is 100% acceptable. If you find something that I forgot to cover in the source code, or inspect element, chances are I left it there on purpose.
-
 There is only one rule*: Don’t hate the game, hate the player :3
-
-I wish you the best of luck my friend, you are most definitely going to need it this time around!`;
+Okay, well I wish you the best my friend, you are most definitely going to need it this time around!`;
 // ======================
 const KEY="hunt-save", $=id=>document.getElementById(id), screen=$("screen"), box=$("eula");
 let save={token:null,read:[]}, state={puzzles:[],mail:[],name:""};
@@ -32,12 +32,13 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function type(node,text){let skip=false;const s=()=>skip=true;addEventListener("click",s);
   for(let i=0;i<text.length&&!skip;i++){node.textContent+=text[i];await wait(20)}
   node.textContent=text;removeEventListener("click",s)}
-function boot(){screen.textContent="";el("button","[ power ]",screen,async()=>{
-  screen.textContent="";const p=el("p","");
-  for(let i=0;i<24;i++){p.textContent="searching for signal "+"▮".repeat(i%12<6?i%12+1:12-i%12);await wait(120)}
-  p.textContent="signal found";await wait(900);intro()})}
-async function intro(){screen.textContent="";el("h1","Miss me so soon?");
-  await type(el("p",""),"I've been away for quite some time, but now I'm back!");await type(el("p",""),INTRO);
+async function boot(){
+  await wait(1000);document.documentElement.classList.add("on");await wait(1400);
+  const p=el("p","NO SIGNAL");p.className="status";await wait(1800);
+  for(let i=1;i<=12;i++){p.textContent="INITIALIZING\n"+"▮".repeat(i)+"▯".repeat(12-i);await wait(180)}
+  await wait(400);save.token?home():intro()}
+async function intro(){screen.textContent="";
+  await type(el("p",""),"did you miss me?");await type(el("p",""),INTRO);
   el("button","Read and Accept EULA",screen,eula)}
 
 function eula(){box.textContent="";el("p","The following is an End User License Agreement, this is legally binding. All users MUST abide by and happily consent to the following:",box);
@@ -50,7 +51,7 @@ function eula(){box.textContent="";el("p","The following is an End User License 
   el("button","Close",box,()=>box.close());box.append(out);el("p","> _",box);box.showModal()}
 
 function page(title){screen.textContent="";el("button","< back",screen,home);el("h2",title)}
-async function home(){state=await api("state");if(state.error){save={token:null,read:[]};store();return boot()}
+async function home(){state=await api("state");if(state.error){save={token:null,read:[]};store();return intro()}
   screen.textContent="";el("h1","Hello!");
   el("button",`Mail (${state.mail.filter(m=>!save.read.includes(m.id)).length})`,screen,mail);el("button","File explorer",screen,files)}
 function mail(){page("Mail");[...state.mail].reverse().forEach(m=>el("button",(save.read.includes(m.id)?"":"* ")+m.subject,screen,()=>{
@@ -71,5 +72,5 @@ function files(){page("File explorer");state.puzzles.forEach(p=>el("button",p.ti
     state=await api("state");files()}}
 
 if(location.hash==="#reset"){try{localStorage.removeItem(KEY)}catch(e){}save={token:null,read:[]};history.replaceState(null,"",location.pathname)}
-save.token?home():boot();
+boot();
 </script>
