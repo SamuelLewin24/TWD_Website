@@ -20,8 +20,19 @@ Deno.serve(async (req) => {
     const { data: mail } = await db.from("mail").select("id,subject,body,file").eq("after_count", 0).eq("signed_only", false).order("id");
     return reply({ name: "", puzzles: [], mail: mail ?? [] });
   }
-  const { data: player } = await db.from("players").select("name").eq("token", b.token).maybeSingle();
+  const { data: player } = await db.from("players").select("name,see_board").eq("token", b.token).maybeSingle();
   if (!player) return reply({ error: "unknown" }, 401);
+
+  if (b.action === "leaderboard") {
+    if (!player.see_board) return reply({ error: "forbidden" }, 403);
+    const { data: all } = await db.from("players").select("name");
+    const { data: done } = await db.from("progress").select("player,solved");
+    const rows = (all ?? []).map((p) => {
+      const mine = (done ?? []).filter((d) => d.player === p.name);
+      return { name: p.name, unlocked: mine.length, solved: mine.filter((d) => d.solved).length };
+    }).sort((a, z) => z.solved - a.solved || z.unlocked - a.unlocked);
+    return reply({ rows });
+  }
 
   if (b.action === "read") {
     const { error } = await db.from("mail_reads").upsert({ player: player.name, mail_id: b.mailId });
@@ -50,7 +61,7 @@ Deno.serve(async (req) => {
     const { data: reads, error } = await db.from("mail_reads").select("mail_id").eq("player", player.name);
     if (error) console.error(error);
     const seen = new Set((reads ?? []).map((r) => r.mail_id));
-    return reply({ name: player.name, puzzles, mail: (mail ?? []).map((m) => ({ ...m, read: seen.has(m.id) })) });
+    return reply({ name: player.name, board: player.see_board, puzzles, mail: (mail ?? []).map((m) => ({ ...m, read: seen.has(m.id) })) });
   }
   if (!ids.includes(b.id)) return reply({ error: "locked" }, 403);
   const { data: p } = await db.from("puzzles").select("html,answer,reward_file").eq("id", b.id).single();
