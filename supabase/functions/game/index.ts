@@ -9,31 +9,56 @@ Deno.serve(async (req) => {
   const clean = (s: unknown) => String(s ?? "").trim().toLowerCase();
 
   if (b.action === "login") {
-    const { data } = await db.from("players").select("name,token").eq("name", clean(b.name)).maybeSingle();
-    return data ? reply(data) : reply({ error: "unknown" }, 401);
+    const q = () => db.from("players").select("name,token,deny_message");
+    let data = null;
+    if (b.invite) ({ data } = await q().eq("invite", b.invite).maybeSingle());
+    if (data && data.name !== clean(b.name)) return reply({ error: "wrong", message: data.deny_message }, 401);
+    if (!data) ({ data } = await q().eq("name", clean(b.name)).maybeSingle());
+    return data ? reply({ name: data.name, token: data.token }) : reply({ error: "unknown" }, 401);
+  }
+  if (b.action === "state" && !b.token) {  // not signed in yet
+    const { data: mail } = await db.from("mail").select("id,subject,body,file").eq("after_count", 0).eq("signed_only", false).order("id");
+    return reply({ name: "", puzzles: [], mail: mail ?? [] });
   }
   const { data: player } = await db.from("players").select("name").eq("token", b.token).maybeSingle();
   if (!player) return reply({ error: "unknown" }, 401);
 
-  if (b.action === "unlock") {
-    const { data: p } = await db.from("puzzles").select("id").eq("filename", clean(b.filename)).maybeSingle();
-    if (!p) return reply({ ok: false });
-    const { error } = await db.from("progress").upsert({ player: player.name, puzzle_id: p.id });
+  if (b.action === "read") {
+    const { error } = await db.from("mail_reads").upsert({ player: player.name, mail_id: b.mailId });
+    if (error) console.error(error);
     return reply({ ok: !error });
   }
-  const { data: rows } = await db.from("progress").select("puzzle_id").eq("player", player.name);
+  const { data: rows } = await db.from("progress").select("puzzle_id,solved").eq("player", player.name);
   const ids = (rows ?? []).map((r) => r.puzzle_id);
+  const solved = (rows ?? []).filter((r) => r.solved).map((r) => r.puzzle_id);
+
+  if (b.action === "download") {  // only files the player has actually been offered
+    const { data: p } = await db.from("puzzles").select("id").eq("filename", b.filename).maybeSingle();
+    if (!p) return reply({ ok: false });
+    const { data: mailed } = await db.from("mail").select("id").eq("file", b.filename).lte("after_count", ids.length);
+    const { data: won } = await db.from("puzzles").select("id").eq("reward_file", b.filename).in("id", solved);
+    if (!mailed?.length && !won?.length) return reply({ ok: false });
+    const { error } = await db.from("progress").upsert({ player: player.name, puzzle_id: p.id }, { ignoreDuplicates: true });
+    return reply({ ok: !error });
+  }
 
   if (b.action === "state") {
-    const { data: puzzles } = await db.from("puzzles").select("id,title").in("id", ids).order("id");
+    const { data: rowsP } = await db.from("puzzles").select("id,title,filename,reward_file,reward_content").in("id", ids).order("id");
+    const puzzles = (rowsP ?? []).map((p) => ({ id: p.id, title: p.title, filename: p.filename,
+      note: rowsP!.find((r) => r.reward_file === p.filename && solved.includes(r.id))?.reward_content }));
     const { data: mail } = await db.from("mail").select("id,subject,body,file").lte("after_count", ids.length).order("id");
-    return reply({ name: player.name, puzzles, mail });
+    const { data: reads, error } = await db.from("mail_reads").select("mail_id").eq("player", player.name);
+    if (error) console.error(error);
+    const seen = new Set((reads ?? []).map((r) => r.mail_id));
+    return reply({ name: player.name, puzzles, mail: (mail ?? []).map((m) => ({ ...m, read: seen.has(m.id) })) });
   }
   if (!ids.includes(b.id)) return reply({ error: "locked" }, 403);
-  const { data: p } = await db.from("puzzles").select("html,answer,reward_file,reward_content").eq("id", b.id).single();
+  const { data: p } = await db.from("puzzles").select("html,answer,reward_file").eq("id", b.id).single();
   if (!p) return reply({ error: "missing" }, 404);
   if (b.action === "open") return reply({ html: p.html });
-  if (b.action === "answer" && clean(b.answer) === clean(p.answer))
-    return reply({ file: p.reward_file, content: p.reward_content });
+  if (b.action === "answer" && clean(b.answer) === clean(p.answer)) {
+    await db.from("progress").update({ solved: true }).eq("player", player.name).eq("puzzle_id", b.id);
+    return reply({ file: p.reward_file });
+  }
   return reply({ wrong: true });
 });

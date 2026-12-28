@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>terminal</title>
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Welcome Back</title>
 <style>
 body{background:#000;color:#6f6;font:18px/1.5 "Courier New",monospace;max-width:720px;margin:auto;padding:20px}
 button,input,a{font:inherit;color:#6f6;background:#000;border:1px solid #6f6;padding:4px 10px;margin:4px;text-decoration:none;cursor:pointer}
@@ -7,26 +7,44 @@ iframe{width:100%;height:420px;background:#fff;border:1px solid #6f6}
 </style>
 <link rel="stylesheet" href="crt.css">
 <div id="flash"></div>
-<main id="screen"></main><dialog id="eula"></dialog>
+<main id="screen"></main>
 <script>
 // ===== EDIT THIS =====
 const API = "https://lkhwamkarwgmcyrxjrvu.supabase.co/functions/v1/smart-api";
 const INTRO = `I’m sure you remember, but in case you’re new here, let me remind you of this torturous little game of mine!
-This is designed to be fun and amusing (for me).
+This is designed to be fun and amusing (for me ofc).
 You can get outside help at any time, and if you are truly stuck maybe I would be willing to help you out.
 There will be a big prize at the end of this, so don’t expect me to make this easy.
 This was a lot of fun for me to make and I hope you have some fun too.
-Cheating is 100% acceptable. If you find something that I forgot to cover in the source code, or inspect element, chances are I left it there on purpose.
-There is only one rule*: Don’t hate the game, hate the player :3
-Okay, well I wish you the best my friend, you are most definitely going to need it this time around!`;
+Cheating is acceptable. If you find something that I forgot to cover in  inspect element, chances are I left it there on purpose.
+
+One simple rule: Don’t hate the game, hate the player :3
+
+I wish you the best of luck, my friend, you might need it!`;
 // ======================
-const KEY="hunt-save", $=id=>document.getElementById(id), screen=$("screen"), box=$("eula");
-let save={token:null,read:[]}, state={puzzles:[],mail:[],name:""};
+const KEY="hunt-save", $=id=>document.getElementById(id), screen=$("screen");
+const seenMail=new Set();  // opened this visit, even if the server hasn't caught up
+const isUnread=m=>!m.read&&!seenMail.has(m.id);
+let save={token:null}, state={puzzles:[],mail:[],name:""};
 try{save=JSON.parse(localStorage.getItem(KEY))||save}catch(e){}
 function store(){try{localStorage.setItem(KEY,JSON.stringify(save))}catch(e){}}
 async function api(action,data={}){const r=await fetch(API,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,token:save.token,...data})});
   if(!r.ok&&r.status!==401)throw new Error(r.status);return r.json()}
-function download(name,content=""){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content]));a.download=name;a.click()}
+const label=f=>f==="agreement"?"agreement.exe":f;
+const saved=f=>f==="agreement"?!!(save.agreement||save.token):state.puzzles.some(p=>p.filename===f);
+function saveButton(file){
+  if(saved(file))return el("p",file==="agreement"&&save.token?"agreement signed":label(file)+" is in your file explorer");
+  const b=el("button","download "+label(file),screen,()=>fetchFile(file,b));return b}
+async function fetchFile(file,btn){
+  const bar=el("p","");btn.replaceWith(bar);
+  const total=2+[...file].reduce((n,c)=>n+c.charCodeAt(0),0)%300/10;  // made-up but stable size
+  const job=(file==="agreement"?Promise.resolve({ok:true}):api("download",{filename:file})).catch(()=>({ok:false}));
+  for(let p=0;;p=Math.min(100,p+2+Math.random()*6)){
+    const n=Math.floor(p/5);bar.textContent="▮".repeat(n)+"▯".repeat(20-n)+`  ${Math.floor(p)}%\n${(total*p/100).toFixed(1)} / ${total.toFixed(1)} MB`;
+    if(p===100)break;await wait(90)}
+  if(!(await job).ok){bar.textContent="download failed";const b=el("button","retry",screen,()=>{bar.remove();fetchFile(file,b)});return}
+  if(file==="agreement"){save.agreement=true;store()}else await refresh().catch(()=>{});
+  bar.textContent+="\nsaved to file explorer"}
 function el(tag,text,parent=screen,click){const e=document.createElement(tag);e.textContent=text;if(click)e.onclick=click;parent.append(e);return e}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function type(node,text){let skip=false;const s=()=>skip=true;addEventListener("click",s);
@@ -36,41 +54,95 @@ async function boot(){
   await wait(1000);document.documentElement.classList.add("on");await wait(1400);
   const p=el("p","NO SIGNAL");p.className="status";await wait(1800);
   for(let i=1;i<=12;i++){p.textContent="INITIALIZING\n"+"▮".repeat(i)+"▯".repeat(12-i);await wait(180)}
-  await wait(400);save.token?home():intro()}
-async function intro(){screen.textContent="";
-  await type(el("p",""),"did you miss me?");await type(el("p",""),INTRO);
+  await wait(400);enter()}
+async function intro(){clear();
+  await type(el("h1",""),"Did you miss me?");await wait(2000);await type(el("p",""),INTRO);
   el("button","Read and Accept EULA",screen,eula)}
 
-function eula(){box.textContent="";el("p","The following is an End User License Agreement, this is legally binding. All users MUST abide by and happily consent to the following:",box);
-  const inputs=["promise to have fun,","promise not to get mad at the creator in any way,","promise to not engage in any form of cyber attack on this website,","solemnly swear that I am who I say I am,","recognize that breach of anything aforementioned may result in immediate termination of life."].map(t=>{
-    const row=el("p","I ",box),i=el("input","",row);i.setAttribute("aria-label","your name");row.append(" "+t);return i});
-  const out=document.createElement("p");
-  el("button","Submit",box,async()=>{const v=inputs.map(i=>i.value.trim().toLowerCase());
-    if(v.every(x=>x===v[0])&&v[0]){const r=await api("login",{name:v[0]});if(r.token){save.token=r.token;store();out.textContent="Thank you :)";setTimeout(()=>{box.close();home()},1200);return}}
-    out.textContent="You cannot deceive me, you must answer truthfully"});
-  el("button","Close",box,()=>box.close());box.append(out);el("p","> _",box);box.showModal()}
+async function eula(){clear();await wait(0);  // let the opening click finish first
+  let skip=false,busy=false;const s=()=>skip=true;addEventListener("click",s);
+  const out=async(node,text)=>{for(const c of text){if(skip){node.textContent=text;return}node.textContent+=c;node.scrollIntoView({block:"nearest"});await wait(15)}};
+  await out(el("p",""),"The following is an End User License Agreement, this is legally binding. All users MUST abide by and happily consent to the following:");
+  const inputs=[];
+  for(const t of [", promise to have fun.",", promise not to get mad at the creator in any way.",", promise to not engage in any form of cyber attack on this website.",", solemnly swear that I am who I say I am.",", recognize that breach of anything aforementioned may result in immediate termination of life."]){
+    const row=el("p","");await out(el("span","",row),"I, ");
+    const i=el("input","",row);i.size=14;i.setAttribute("aria-label","your name");i.onkeydown=e=>{if(e.key==="Enter")submit()};inputs.push(i);
+    await out(el("span","",row)," "+t)}
+  el("button","Submit",screen,submit);
+  const line=el("p","> "),answer=el("span","",line);el("span","_",line).className="cursor";line.scrollIntoView({block:"nearest"});
+  removeEventListener("click",s);
+  async function say(text){answer.textContent="";skip=false;await out(answer,text)}
+  async function submit(){if(busy)return;busy=true;
+    const v=inputs.map(i=>i.value.trim().toLowerCase());
+    try{
+      if(v[0]&&v.every(x=>x===v[0])){const r=await api("login",{name:v[0],invite:save.invite});
+        if(r.token){save.token=r.token;delete save.agreement;store();
+          for(const id of seenMail)api("read",{mailId:id}).catch(()=>{});
+          await say("Thank you :)");await wait(1200);return enter()}
+        if(r.message){await say(r.message);busy=false;return}}
+      await say("You must sign correctly for all lines, full Legal Name required.")}
+    catch(e){await say("Connection lost. Try again.")}
+    busy=false}}
 
-function page(title){screen.textContent="";el("button","< back",screen,home);el("h2",title)}
-async function home(){state=await api("state");if(state.error){save={token:null,read:[]};store();return intro()}
-  screen.textContent="";el("h1","Hello!");
-  el("button",`Mail (${state.mail.filter(m=>!save.read.includes(m.id)).length})`,screen,mail);el("button","File explorer",screen,files)}
-function mail(){page("Mail");[...state.mail].reverse().forEach(m=>el("button",(save.read.includes(m.id)?"":"* ")+m.subject,screen,()=>{
-  if(!save.read.includes(m.id)){save.read.push(m.id);store()}
-  page(m.subject);el("p",m.body.replace("{name}",state.name));
-  if(m.file)el("button","Download "+m.file,screen,()=>download(m.file))}))}
+const asciiHello = String.raw`
+ _   _      _ _       
+| | | |    | | |      
+| |_| | ___| | | ___  
+|  _  |/ _ \ | |/ _ \ 
+| | | |  __/ | | (_) |
+\_| |_/\___|_|_|\___/ 
+`;
+
+let view=0;  // goes up on every screen change, so late replies can be ignored
+const pages=new Map();  // puzzles already fetched
+function clear(){view++;screen.textContent=""}
+function signOut(){save={token:null};state={puzzles:[],mail:[],name:""};pages.clear();seenMail.clear();try{localStorage.removeItem(KEY)}catch(e){}}
+async function refresh(){const s=await api("state");
+  if(s.error){const {invite}=save;signOut();save.invite=invite;store();return refresh()}  // stale sign-in: carry on as a guest
+  state=s}
+async function enter(){
+  try{await refresh();showHome(true)}
+  catch(e){clear();el("p","CONNECTION LOST");el("button","retry",screen,enter)}}
+function showHome(animate){
+  clear();el("pre",asciiHello.replace(/^\n|\n$/g,"")).className="ascii-hello";
+  const label=()=>`Mail (${state.mail.filter(isUnread).length})`;
+  const inbox=el("button",label(),screen,mail),others=[inbox,el("button","File explorer",screen,files),el("button","Power off",screen,powerOff)];
+  if(animate){
+    const texts=others.map(b=>{const t=b.textContent;b.textContent="";b.style.visibility="hidden";return t});
+    (async()=>{await wait(500);
+      for(const [n,b] of others.entries()){b.style.visibility="";for(const c of texts[n]){b.textContent+=c;await wait(40)}await wait(150)}})()}
+  return ()=>inbox.textContent=label()}
+function home(){  // instant: draw what we have, then check for new mail
+  const update=showHome();
+  refresh().then(update).catch(()=>{})}
+async function powerOff(){
+  signOut();view++;frame=null;document.documentElement.classList.add("off");await wait(900);
+  window.close();  // browsers usually block this for tabs the player opened
+  el("p","It is now safe to close this tab.",document.body).className="goodbye"}
+function page(title){clear();el("button","< back",screen,home).className="back";el("h2",title)}
+function mail(){page("Mail");[...state.mail].reverse().forEach(m=>el("button",(isUnread(m)?"* ":"")+m.subject,screen,()=>{
+  if(isUnread(m)){seenMail.add(m.id);api("read",{mailId:m.id}).catch(()=>{})}
+  page(m.subject);el("p",m.body.replace("{name}",state.name||"stranger"));
+  if(m.file)saveButton(m.file)}))}
 let frame,openId;
-async function open(p){const r=await api("open",{id:p.id});page(p.title);openId=p.id;frame=el("iframe","");frame.sandbox="allow-scripts";frame.srcdoc=r.html}
+async function open(p){page(p.title);if(p.note)el("p",p.note);const v=view,msg=el("p","loading...");
+  if(!pages.has(p.id)){const r=await api("open",{id:p.id});pages.set(p.id,r.html)}
+  if(v!==view)return;  // player already left
+  msg.remove();openId=p.id;frame=el("iframe","");frame.sandbox="allow-scripts";frame.srcdoc=DISK_STYLE+pages.get(p.id)}
 addEventListener("message",async e=>{if(!frame||e.source!==frame.contentWindow||typeof e.data?.answer!=="string")return;
   const r=await api("answer",{id:openId,answer:e.data.answer});
-  if(r.file){download(r.file,r.content);frame.contentWindow.postMessage("Correct. Check your downloads.","*")}
+  if(r.file){frame.contentWindow.postMessage("Correct. A new file is waiting.","*");
+    screen.querySelector(".reward")?.remove();saveButton(r.file).classList.add("reward")}
   else frame.contentWindow.postMessage("Nope.","*")});
-function files(){page("File explorer");state.puzzles.forEach(p=>el("button",p.title,screen,()=>open(p)));
-  el("p","Upload a file:");const up=el("input",""),msg=el("p","");up.type="file";
-  up.onchange=async()=>{if(!up.files[0])return;
-    const filename=up.files[0].name.replace(/ ?\(\d+\)(?=\.html$)/i,"");  // only the name is sent
-    if(!(await api("unlock",{filename})).ok){msg.textContent="File not recognised.";return}
-    state=await api("state");files()}}
+function files(){page("File explorer");
+  const guest=!save.token&&save.agreement;
+  if(guest)el("button","agreement.exe",screen,intro);
+  state.puzzles.forEach(p=>el("button",p.title,screen,()=>open(p)));
+  if(!guest&&!state.puzzles.length)el("p","(empty)")}
+const DISK_STYLE=`<style>body{background:#031008;color:#6f6;font:18px/1.5 "Courier New",monospace}button,input,a{font:inherit;color:#6f6;background:none;border:0;cursor:pointer}input{border-bottom:1px solid #6f6}button::before{content:"> "}</style>`;
 
-if(location.hash==="#reset"){try{localStorage.removeItem(KEY)}catch(e){}save={token:null,read:[]};history.replaceState(null,"",location.pathname)}
+if(location.hash==="#reset"){try{localStorage.removeItem(KEY)}catch(e){}save={token:null};history.replaceState(null,"",location.pathname)}
+const k=new URLSearchParams(location.search).get("k");  // personal invite link
+if(k){if(k!==save.invite)save={token:null,invite:k};store();history.replaceState(null,"",location.pathname)}
 boot();
 </script>

@@ -1,9 +1,10 @@
 /* screen: all content lives inside the tube */
-:root{--gap:3vmin;--round:5vmin}
+:root{--gap:9vmin;--round:5vmin}
 html,body{height:100%;overflow:hidden}
 body{margin:0;max-width:none;padding:0;background:#000;text-shadow:0 0 6px #2c6a}
 main#screen{position:fixed;inset:var(--gap);overflow:auto;border-radius:var(--round);box-sizing:border-box;
   padding:6vmin max(6vmin,calc(50% - 360px));background:radial-gradient(ellipse at center,#0d2b1a,#031008 70%,#010603)}
+.ascii-hello{font:inherit;white-space:pre;max-width:100%;overflow-x:auto}
 body::before,html::before,html::after{content:"";position:fixed;inset:var(--gap);pointer-events:none;
   clip-path:inset(0 round var(--round))}
 body::before{z-index:50;background:repeating-linear-gradient(transparent 0 2px,#0004 2px 4px)}
@@ -30,3 +31,21 @@ html.on #flash{animation:power 1.2s forwards,cool 1.6s forwards}
 @keyframes cool{0%,45%{opacity:1}100%{opacity:0}}
 .status{position:absolute;inset:0;margin:auto;height:3em;text-align:center}
 @media (prefers-reduced-motion:reduce){html.on #flash{display:none}}
+
+/* text-terminal controls: no boxes, one per line */
+button,a{display:block;width:max-content;max-width:100%;margin:6px 0;padding:0 4px;border:0;background:none;text-align:left;text-shadow:inherit}
+button::before,a::before{content:"> "}
+button.back::before{content:""}
+button:hover,a:hover,button:focus-visible,a:focus-visible{background:#6f6;color:#031008;text-shadow:none;outline:0}
+input{border:0;border-bottom:1px solid #6f6;border-radius:0;background:none;padding:0 4px;outline:0}
+input:focus{background:#6f62}
+iframe{border:0;background:#031008}
+.cursor{animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* power off: the startup in reverse */
+html.on.off main#screen,html.on.off body::before,html.on.off::before,html.on.off::after{animation:poweroff .8s forwards}
+html.on.off #flash{animation:poweroff .8s forwards,warm .3s forwards}
+@keyframes poweroff{0%{clip-path:inset(0% 0% round 5vmin)}55%{clip-path:inset(calc(50% - 2px) 0% round 0px)}100%{clip-path:inset(calc(50% - 2px) 50% round 0px)}}
+@keyframes warm{to{opacity:1}}
+.goodbye{position:fixed;inset:0;z-index:70;margin:auto;height:1.5em;text-align:center}
