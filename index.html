@@ -99,7 +99,7 @@ let view=0;  // goes up on every screen change, so late replies can be ignored
 const pages=new Map();  // puzzles already fetched
 function clear(){view++;screen.textContent=""}
 function signOut(){save={token:null};state={puzzles:[],mail:[],name:""};pages.clear();seenMail.clear();try{localStorage.removeItem(KEY)}catch(e){}}
-async function refresh(){const s=await api("state");
+async function refresh(){const s=await api("state",{invite:save.invite});
   if(s.error){const {invite}=save;signOut();save.invite=invite;store();return refresh()}  // stale sign-in: carry on as a guest
   state=s}
 async function enter(){
