@@ -2,6 +2,11 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type" };
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
+const fill = (text: string, p: any) =>
+  String(text ?? "").replace(/\{(\w+)\}/g, (tag, key) =>
+    key !== "token" && key !== "invite" && p?.[key] ? String(p[key]) : tag);
+const personal = (mail: any[] | null, p: any) =>
+  (mail ?? []).map((m) => ({ ...m, subject: fill(m.subject, p), body: fill(m.body, p) }));
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -9,18 +14,21 @@ Deno.serve(async (req) => {
   const clean = (s: unknown) => String(s ?? "").trim().toLowerCase();
 
   if (b.action === "login") {
-    const q = () => db.from("players").select("name,token,deny_message");
+    const q = () => db.from("players").select("*");
     let data = null;
     if (b.invite) ({ data } = await q().eq("invite", b.invite).maybeSingle());
     if (data && data.name !== clean(b.name)) return reply({ error: "wrong", message: data.deny_message }, 401);
     if (!data) ({ data } = await q().eq("name", clean(b.name)).maybeSingle());
-    return data ? reply({ name: data.name, token: data.token }) : reply({ error: "unknown" }, 401);
+    return data
+      ? reply({ name: data.name, token: data.token, message: data.accept_message ? fill(data.accept_message, data) : null })
+      : reply({ error: "unknown" }, 401);
   }
   if (b.action === "state" && !b.token) {  // not signed in yet
     const { data: mail } = await db.from("mail").select("id,subject,body,file").eq("after_count", 0).eq("signed_only", false).order("id");
-    return reply({ name: "", puzzles: [], mail: mail ?? [] });
+    const { data: who } = b.invite ? await db.from("players").select("*").eq("invite", b.invite).maybeSingle() : { data: null };
+    return reply({ name: "", puzzles: [], mail: personal(mail, who) });
   }
-  const { data: player } = await db.from("players").select("name,see_board").eq("token", b.token).maybeSingle();
+  const { data: player } = await db.from("players").select("*").eq("token", b.token).maybeSingle();
   if (!player) return reply({ error: "unknown" }, 401);
 
   if (b.action === "leaderboard") {
@@ -61,7 +69,7 @@ Deno.serve(async (req) => {
     const { data: reads, error } = await db.from("mail_reads").select("mail_id").eq("player", player.name);
     if (error) console.error(error);
     const seen = new Set((reads ?? []).map((r) => r.mail_id));
-    return reply({ name: player.name, board: player.see_board, puzzles, mail: (mail ?? []).map((m) => ({ ...m, read: seen.has(m.id) })) });
+    return reply({ name: player.name, board: player.see_board, puzzles, mail: personal(mail, player).map((m) => ({ ...m, read: seen.has(m.id) })) });
   }
   if (!ids.includes(b.id)) return reply({ error: "locked" }, 403);
   const { data: p } = await db.from("puzzles").select("html,answer,reward_file").eq("id", b.id).single();

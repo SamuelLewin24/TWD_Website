@@ -80,7 +80,7 @@ async function eula(){clear();await wait(0);  // let the opening click finish fi
       if(v[0]&&v.every(x=>x===v[0])){const r=await api("login",{name:v[0],invite:save.invite});
         if(r.token){save.token=r.token;delete save.agreement;store();
           for(const id of seenMail)api("read",{mailId:id}).catch(()=>{});
-          sfx("success");await say("Thank you :)");await wait(1200);return enter()}
+          sfx("success");await say(r.message||"Thank you :)");await wait(2500);return enter()}
         if(r.message){sfx("error");await say(r.message);busy=false;return}}
       sfx("error");await say("You must sign correctly for all lines, full Legal Name required.")}
     catch(e){await say("Connection lost. Try again.")}
