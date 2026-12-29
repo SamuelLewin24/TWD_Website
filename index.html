@@ -41,13 +41,39 @@ function saveButton(file){
 async function fetchFile(file,btn){
   const bar=el("p","");btn.replaceWith(bar);sfxLoop("download");
   const total=2+[...file].reduce((n,c)=>n+c.charCodeAt(0),0)%300/10;  // made-up but stable size
-  const job=(file==="agreement"?Promise.resolve({ok:true}):api("download",{filename:file})).catch(()=>({ok:false}));
+  const job=(file==="agreement"?Promise.resolve({ok:true}):api("download",{filename:file})).then(
+    result=>({result}),error=>({error}));
   for(let p=0;;p=Math.min(100,p+2+Math.random()*6)){
     const n=Math.floor(p/5);bar.textContent="▮".repeat(n)+"▯".repeat(20-n)+`  ${Math.floor(p)}%\n${(total*p/100).toFixed(1)} / ${total.toFixed(1)} MB`;
     if(p===100)break;await wait(90)}
-  const ok=(await job).ok;sfxStop("download");sfx(ok?"success":"error");
-  if(!ok){bar.textContent="download failed";const b=el("button","retry",screen,()=>{bar.remove();fetchFile(file,b)});return}
-  if(file==="agreement"){save.agreement=true;store()}else await refresh().catch(()=>{});
+  const outcome=await job;sfxStop("download");
+  if(outcome.error||!outcome.result.ok){
+    sfx("error");console.error("file download failed",outcome.error||outcome.result.error);
+    bar.textContent="download failed: "+(outcome.error?.message||outcome.result.error||"file not offered");
+    const b=el("button","retry",screen,()=>{bar.remove();fetchFile(file,b)});return}
+  sfx("success");
+  if(file==="agreement"){save.agreement=true;store()}
+  else{
+    try{
+      const signedIn=!!save.token;
+      await refresh();
+      if(signedIn&&!save.token)throw new Error("sign-in session expired");
+    }
+    catch(e){
+      console.error("download succeeded but file list refresh failed",e);
+      bar.textContent="download succeeded, but file explorer could not refresh";
+      const b=el("button","retry refresh",screen,async()=>{
+        try{
+          const signedIn=!!save.token;
+          await refresh();
+          if(signedIn&&!save.token)throw new Error("sign-in session expired");
+          bar.textContent="saved to file explorer";b.remove()
+        }
+        catch(error){console.error("file explorer refresh failed",error);bar.textContent="file explorer refresh failed"}
+      });
+      return
+    }
+  }
   bar.textContent+="\nsaved to file explorer"}
 function el(tag,text,parent=screen,click){const e=document.createElement(tag);e.textContent=text;if(click)e.onclick=click;parent.append(e);return e}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -82,7 +108,7 @@ async function eula(){clear();await wait(0);  // let the opening click finish fi
     const v=inputs.map(i=>i.value.trim().toLowerCase());
     try{
       if(v[0]&&v.every(x=>x===v[0])){const r=await api("login",{name:v[0],invite:save.invite});
-        if(r.token){save.token=r.token;delete save.agreement;store();
+        if(r.token){save.token=r.token;save.agreement=true;store();
           for(const id of seenMail)api("read",{mailId:id}).catch(()=>{});
           sfx("success");await say(r.message||"Thank you :)");await wait(2500);return enter()}
         if(r.message){sfx("error");await say(r.message);busy=false;return}}
@@ -101,7 +127,7 @@ const asciiHello = String.raw`
 
 let view=0;  // goes up on every screen change, so late replies can be ignored
 function clear(){view++;screen.textContent=""}
-function signOut(){save={token:null};state={puzzles:[],mail:[],name:""};seenMail.clear();try{localStorage.removeItem(KEY)}catch(e){}}
+function signOut(){const agreement=!!(save.agreement||save.token);save={token:null,agreement};state={puzzles:[],mail:[],name:""};seenMail.clear();store()}
 async function refresh(){const s=await api("state",{invite:save.invite});
   if(s.error){const {invite}=save;signOut();save.invite=invite;store();return refresh()}  // stale sign-in: carry on as a guest
   state=s}
@@ -147,16 +173,29 @@ async function goPuzzle(p){
     location.assign(target.href);
   }catch(e){
     if(v!==view)return;
-    console.error("file redirect failed",e);msg.textContent="redirect unavailable";
+    console.error("file redirect failed",e);msg.textContent="redirect unavailable: "+e.message;
     el("button","retry",screen,()=>goPuzzle(p));
   }
 }
 
-function files(){page("File explorer");
-  const guest=!save.token&&save.agreement;
-  if(guest)el("button","agreement.exe",screen,intro);
+async function files(){
+  page("File explorer");const v=view,msg=el("p","loading...");
+  const signedIn=!!save.token;
+  try{await refresh()}
+  catch(e){
+    if(v!==view)return;
+    console.error("file explorer refresh failed",e);msg.textContent="could not load files";
+    el("button","retry",screen,files);return
+  }
+  if(v!==view)return;
+  if(signedIn&&!save.token){
+    msg.textContent="session expired; sign in again";
+    el("button","sign in",screen,intro);return
+  }
+  msg.remove();
+  if(save.agreement||save.token)el("button","agreement.exe",screen,intro);
   state.puzzles.forEach(p => el("button", p.title, screen, () => goPuzzle(p)));
-  if (!guest && !state.puzzles.length) el("p", "(empty)");}
+  if(!state.puzzles.length)el("p","(empty)")}
 
 if(location.hash==="#reset"){try{localStorage.removeItem(KEY)}catch(e){}save={token:null};history.replaceState(null,"",location.pathname)}
 const k=new URLSearchParams(location.search).get("k");  // personal invite link

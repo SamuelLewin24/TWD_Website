@@ -49,14 +49,14 @@ Deno.serve(async (req) => {
   }
   const { data: rows } = await db.from("progress").select("puzzle_id,solved").eq("player", player.name);
   const ids = (rows ?? []).map((r) => r.puzzle_id);
-  const solved = (rows ?? []).filter((r) => r.solved).map((r) => r.puzzle_id);
+  // mail.after_count means: number of puzzles SOLVED before the email arrives
+  const solvedCount = (rows ?? []).filter((r) => r.solved).length;
 
   if (b.action === "download") {  // only files the player has actually been offered
     const { data: p } = await db.from("puzzles").select("id").eq("filename", b.filename).maybeSingle();
     if (!p) return reply({ ok: false });
-    const { data: mailed } = await db.from("mail").select("id").eq("file", b.filename).lte("after_count", ids.length);
-    const { data: won } = await db.from("puzzles").select("id").eq("reward_file", b.filename).in("id", solved);
-    if (!mailed?.length && !won?.length) return reply({ ok: false });
+    const { data: mailed } = await db.from("mail").select("id").eq("file", b.filename).lte("after_count", solvedCount);
+    if (!mailed?.length) return reply({ ok: false });
     const { error } = await db.from("progress").upsert({ player: player.name, puzzle_id: p.id }, { ignoreDuplicates: true });
     return reply({ ok: !error });
   }
@@ -71,14 +71,13 @@ Deno.serve(async (req) => {
       console.error(nextError);
       return reply({ error: "next_puzzle_lookup_failed" }, 500);
     }
-    if (!next) return reply({ error: "no_next_puzzle" }, 404);
-
     const { error: solveError } = await db.from("progress").update({ solved: true })
       .eq("player", player.name).eq("puzzle_id", currentId);
     if (solveError) {
       console.error(solveError);
       return reply({ error: "puzzle_completion_failed" }, 500);
     }
+    if (!next) return reply({ ok: true });  // that was the last puzzle
     const { error: unlockError } = await db.from("progress").upsert(
       { player: player.name, puzzle_id: next.id }, { ignoreDuplicates: true });
     if (unlockError) {
@@ -89,10 +88,9 @@ Deno.serve(async (req) => {
   }
 
   if (b.action === "state") {
-    const { data: rowsP } = await db.from("puzzles").select("id,title,filename,reward_file,reward_content").in("id", ids).order("id");
-    const puzzles = (rowsP ?? []).map((p) => ({ id: p.id, title: p.title, filename: p.filename,
-      note: rowsP!.find((r) => r.reward_file === p.filename && solved.includes(r.id))?.reward_content }));
-    const { data: mail } = await db.from("mail").select("id,subject,body,file").lte("after_count", ids.length).order("id");
+    const { data: puzzles, error: puzzleError } = await db.from("puzzles").select("id,title,filename").in("id", ids).order("id");
+    if (puzzleError) { console.error(puzzleError); return reply({ error: "puzzle_lookup_failed" }, 500); }
+    const { data: mail } = await db.from("mail").select("id,subject,body,file").lte("after_count", solvedCount).order("id");
     const { data: reads, error } = await db.from("mail_reads").select("mail_id").eq("player", player.name);
     if (error) console.error(error);
     const seen = new Set((reads ?? []).map((r) => r.mail_id));
@@ -108,12 +106,5 @@ Deno.serve(async (req) => {
     if (!file?.redirect) return reply({ error: "redirect_missing" }, 404);
     return reply({ redirect: file.redirect });
   }
-  const { data: p } = await db.from("puzzles").select("html,answer,reward_file").eq("id", b.id).single();
-  if (!p) return reply({ error: "missing" }, 404);
-  if (b.action === "open") return reply({ html: p.html });
-  if (b.action === "answer" && clean(b.answer) === clean(p.answer)) {
-    await db.from("progress").update({ solved: true }).eq("player", player.name).eq("puzzle_id", b.id);
-    return reply({ file: p.reward_file });
-  }
-  return reply({ wrong: true });
+  return reply({ error: "unknown_action" }, 400);
 });

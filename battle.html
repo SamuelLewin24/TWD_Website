@@ -98,7 +98,7 @@
       }
 
       sfx("success");
-      bar.textContent = `${outcome.result.filename} added to file explorer\nNext email will appear in your inbox when you return.`;
+      bar.textContent = (outcome.result.filename ? `${outcome.result.filename} added to file explorer` : "Victory recorded.") + "\nNext email will appear in your inbox when you return.";
     }
 
     async function boot() {
