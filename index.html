@@ -86,7 +86,8 @@ async function boot(skipStartup=false){
     const p=el("p","NO SIGNAL");p.className="status";sfx("noSignal");await wait(1800);sfx("initializing");
     for(let i=1;i<=12;i++){p.textContent="INITIALIZING\n"+"▮".repeat(i)+"▯".repeat(12-i);await wait(180)}
     await wait(400)}
-  enter()}
+  if(save.token)await refresh().catch(()=>{});  // a stale sign-in is cleared here
+  save.token?enter():account()}
 async function intro(){clear();
   await type(el("h1",""),"Did you miss me?");await wait(2000);await type(el("p",""),INTRO);
   el("button","Read and Accept EULA",screen,eula)}
@@ -116,6 +117,24 @@ async function eula(){clear();await wait(0);  // let the opening click finish fi
     catch(e){await say("Connection lost. Try again.")}
     busy=false}}
 
+async function account(){clear();
+  await type(el("p",""),"no user accounts found");await wait(1500);clear();
+  el("h2","Add User");
+  const field=(name,kind)=>{const row=el("p",name+": "),i=el("input","",row);i.type=kind;i.setAttribute("aria-label",name);
+    i.autocapitalize="off";i.onkeydown=e=>{if(e.key==="Enter")submit()};return i};
+  const user=field("username","text"),pass=field("password","password");
+  el("button","confirm",screen,()=>submit());
+  const line=el("p","");let busy=false;
+  async function say(text){line.textContent="";await type(line,text)}
+  async function submit(){if(busy)return;busy=true;
+    try{const r=await api("account",{username:user.value,password:pass.value,invite:save.invite});
+      if(r.token||r.invite){
+        if(r.token){save.token=r.token;save.agreement=true}else save.invite=r.invite;
+        store();sfx("success");await say("User accepted.");await wait(900);return enter()}
+      sfx("error");await say(r.message||"Username or password not accepted.")}
+    catch(e){await say("Connection lost. Try again.")}
+    busy=false}}
+
 const asciiHello = String.raw`
  _   _      _ _       
 | | | |    | | |      
@@ -127,10 +146,10 @@ const asciiHello = String.raw`
 
 let view=0;  // goes up on every screen change, so late replies can be ignored
 function clear(){view++;screen.textContent=""}
-function signOut(){const agreement=!!(save.agreement||save.token);save={token:null,agreement};state={puzzles:[],mail:[],name:""};seenMail.clear();store()}
+function signOut(){save={token:null};state={puzzles:[],mail:[],name:""};seenMail.clear();store();try{sessionStorage.removeItem("hunt-state")}catch(e){}}
 async function refresh(){const s=await api("state",{invite:save.invite});
   if(s.error){const {invite}=save;signOut();save.invite=invite;store();return refresh()}  // stale sign-in: carry on as a guest
-  state=s}
+  state=s;try{sessionStorage.setItem("hunt-state",JSON.stringify(s))}catch(e){}}
 async function enter(){
   try{await refresh();showHome(true);if(state.mail.some(isUnread))sfx("newMail")}
   catch(e){clear();el("p","CONNECTION LOST");el("button","retry",screen,enter)}}
@@ -160,20 +179,25 @@ function mail(){page("Mail");[...state.mail].reverse().forEach(m=>el("button",(i
   if(m.file)saveButton(m.file)}))}
 async function leaderboard(){page("Leaderboard");const v=view,msg=el("p","loading...");
   try{const {rows}=await api("leaderboard");if(v!==view)return;
-    msg.textContent=rows.map((r,i)=>`${i+1}. ${r.name.padEnd(12)} solved ${r.solved}  unlocked ${r.unlocked}`).join("\n")}
+    msg.textContent=rows.map((r,i)=>`${i+1}. ${r.name.padEnd(14)} | solved ${r.solved}  unlocked ${r.unlocked}`).join("\n")}
   catch(e){msg.textContent="leaderboard unavailable"}}
 async function goPuzzle(p){
-  page(p.title);const v=view,msg=el("p","resolving redirect...");
+  page(p.title);const v=view,msg=el("p","");
+  const job=api("redirect",{id:p.id}).then(r=>({r}),error=>({error}));  // fetch while the bar runs
+  for(let i=1;i<=12;i++){
+    msg.textContent="INITIALIZING\n"+"▮".repeat(i)+"▯".repeat(12-i);
+    await wait(60);if(v!==view)return}
   try{
-    const r=await api("redirect",{id:p.id});
+    const {r,error}=await job;
     if(v!==view)return;
+    if(error)throw error;
     if(typeof r.redirect!=="string"||!r.redirect.trim())throw new Error(r.error||"invalid redirect");
     const base=new URL(".",location.href),target=new URL(r.redirect,base);
     if(target.origin!==base.origin||target.protocol!==base.protocol||!target.pathname.startsWith(base.pathname)||!target.pathname.toLowerCase().endsWith(".html"))throw new Error("invalid redirect target");
     location.assign(target.href);
   }catch(e){
     if(v!==view)return;
-    console.error("file redirect failed",e);msg.textContent="redirect unavailable: "+e.message;
+    console.error("file redirect failed",e);msg.textContent="could not open file: "+e.message;
     el("button","retry",screen,()=>goPuzzle(p));
   }
 }
@@ -202,5 +226,8 @@ const k=new URLSearchParams(location.search).get("k");  // personal invite link
 if(k){if(k!==save.invite)save={token:null,invite:k};store();history.replaceState(null,"",location.pathname)}
 const skipStartup=location.hash==="#return";
 if(skipStartup){document.documentElement.classList.add("instant","on");history.replaceState(null,"",location.pathname+location.search)}
-boot(skipStartup);
+if(skipStartup){  // back from a puzzle: draw the home screen straight from the last known state
+  try{state=JSON.parse(sessionStorage.getItem("hunt-state"))||state}catch(e){}
+  sfxLoop("hum");home()}
+else boot();
 </script>

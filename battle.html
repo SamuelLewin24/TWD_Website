@@ -12,13 +12,13 @@
     h1 a::before{content:none}
     h1 a:hover{background:none;color:inherit;text-shadow:inherit;cursor:inherit}
     p{white-space:pre-wrap;margin:0}
+    button{font:inherit;color:#6f6;cursor:pointer}
     main#screen,body::before,html::before,html::after{clip-path:inset(0 round var(--round))}
   </style>
 </head>
 <body>
   <main id="screen">
     <button id="back" class="back" type="button">&lt; back</button>
-    <p id="initializing" class="status">INITIALIZING</p>
     <h1 id="quote" hidden></h1>
     <section id="transmission" aria-label="Scrambled transmission" hidden></section>
   </main>
@@ -26,7 +26,6 @@
   <script>
     const quote = document.getElementById("quote");
     const transmission = document.getElementById("transmission");
-    const initializing = document.getElementById("initializing");
     const API = "https://lkhwamkarwgmcyrxjrvu.supabase.co/functions/v1/smart-api";
     const puzzleId = 1;
     document.getElementById("back").addEventListener("click", () => {
@@ -102,24 +101,15 @@
     }
 
     async function boot() {
-      if (typeof sfx === "function") sfx("initializing");
-      if (reducedMotion) {
-        initializing.textContent = "LOADING\n" + "▮".repeat(12);
-      } else {
-        for (let i = 1; i <= 12; i++) {
-          initializing.textContent = "LOADING\n" + "▮".repeat(i) + "▯".repeat(12 - i);
-          await new Promise(resolve => setTimeout(resolve, 180));
-        }
-        await new Promise(resolve => setTimeout(resolve, 400));
-      }
-      initializing.remove();
       quote.hidden = false;
       transmission.hidden = false;
       await type(quote, "Laying Plans, 1:18");
 
-      for (const wordsLine of words) {
+      for (const [index, wordsLine] of words.entries()) {
+        if (!wordsLine) continue;
         const line = document.createElement("p");
-        line.textContent = "> ";
+        line.textContent = index === 0 ? "> " : "";  // only the Sun Tzu quote keeps the arrow
+        line.style.marginBottom = "1em";
         transmission.append(line);
         await type(line, wordsLine);
       }
