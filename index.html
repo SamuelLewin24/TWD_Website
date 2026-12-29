@@ -3,7 +3,9 @@
 body{background:#000;color:#6f6;font:18px/1.5 "Courier New",monospace;max-width:720px;margin:auto;padding:20px}
 button,input,a{font:inherit;color:#6f6;background:#000;border:1px solid #6f6;padding:4px 10px;margin:4px;text-decoration:none;cursor:pointer}
 p{white-space:pre-wrap}dialog{background:#001500;color:#6f6;border:2px solid #6f6;max-width:600px}
-iframe{width:100%;height:420px;background:#fff;border:1px solid #6f6}
+html.instant.on main#screen,html.instant.on #flash,html.instant.on body::before{clip-path:inset(0 round var(--round));animation:none!important}
+html.instant.on::before{clip-path:inset(0 round var(--round));animation:grain .6s steps(3) infinite!important}
+html.instant.on::after{clip-path:inset(0 round var(--round));animation:sweep 9s linear infinite!important}
 </style>
 <link rel="stylesheet" href="crt.css">
 <div id="flash"></div>
@@ -98,9 +100,8 @@ const asciiHello = String.raw`
 `;
 
 let view=0;  // goes up on every screen change, so late replies can be ignored
-const pages=new Map();  // puzzles already fetched
 function clear(){view++;screen.textContent=""}
-function signOut(){save={token:null};state={puzzles:[],mail:[],name:""};pages.clear();seenMail.clear();try{localStorage.removeItem(KEY)}catch(e){}}
+function signOut(){save={token:null};state={puzzles:[],mail:[],name:""};seenMail.clear();try{localStorage.removeItem(KEY)}catch(e){}}
 async function refresh(){const s=await api("state",{invite:save.invite});
   if(s.error){const {invite}=save;signOut();save.invite=invite;store();return refresh()}  // stale sign-in: carry on as a guest
   state=s}
@@ -123,7 +124,7 @@ function home(){  // instant: draw what we have, then check for new mail
   refresh().then(update).catch(()=>{})}
 async function powerOff(){
   sfxStop("hum");sfxStop("download");sfx("powerOff");
-  signOut();view++;frame=null;document.documentElement.classList.add("off");await wait(900);
+  signOut();view++;document.documentElement.classList.remove("instant");document.documentElement.classList.add("off");await wait(900);
   window.close();  // browsers usually block this for tabs the player opened
   el("p","It is now safe to close this tab.",document.body).className="goodbye"}
 function page(title){clear();el("button","< back",screen,home).className="back";el("h2",title)}
@@ -135,27 +136,32 @@ async function leaderboard(){page("Leaderboard");const v=view,msg=el("p","loadin
   try{const {rows}=await api("leaderboard");if(v!==view)return;
     msg.textContent=rows.map((r,i)=>`${i+1}. ${r.name.padEnd(12)} solved ${r.solved}  unlocked ${r.unlocked}`).join("\n")}
   catch(e){msg.textContent="leaderboard unavailable"}}
-let frame,openId;
-async function open(p){page(p.title);if(p.note)el("p",p.note);const v=view,msg=el("p","loading...");
-  if(!pages.has(p.id)){const r=await api("open",{id:p.id});pages.set(p.id,r.html)}
-  if(v!==view)return;  // player already left
-  msg.remove();openId=p.id;frame=el("iframe","");frame.sandbox="allow-scripts";frame.srcdoc=DISK_STYLE+pages.get(p.id)}
-addEventListener("message",async e=>{if(!frame||e.source!==frame.contentWindow||typeof e.data?.answer!=="string")return;
-  const r=await api("answer",{id:openId,answer:e.data.answer});
-  if(r.file){sfx("success");frame.contentWindow.postMessage("Correct. A new file is waiting.","*");
-    screen.querySelector(".reward")?.remove();saveButton(r.file).classList.add("reward")}
-  else{sfx("error");frame.contentWindow.postMessage("Nope.","*")}});
+async function goPuzzle(p){
+  page(p.title);const v=view,msg=el("p","resolving redirect...");
+  try{
+    const r=await api("redirect",{id:p.id});
+    if(v!==view)return;
+    if(typeof r.redirect!=="string"||!r.redirect.trim())throw new Error(r.error||"invalid redirect");
+    const base=new URL(".",location.href),target=new URL(r.redirect,base);
+    if(target.origin!==base.origin||target.protocol!==base.protocol||!target.pathname.startsWith(base.pathname)||!target.pathname.toLowerCase().endsWith(".html"))throw new Error("invalid redirect target");
+    location.assign(target.href);
+  }catch(e){
+    if(v!==view)return;
+    console.error("file redirect failed",e);msg.textContent="redirect unavailable";
+    el("button","retry",screen,()=>goPuzzle(p));
+  }
+}
+
 function files(){page("File explorer");
   const guest=!save.token&&save.agreement;
   if(guest)el("button","agreement.exe",screen,intro);
-  state.puzzles.forEach(p=>el("button",p.title,screen,()=>open(p)));
-  if(!guest&&!state.puzzles.length)el("p","(empty)")}
-const DISK_STYLE=`<style>body{background:#031008;color:#6f6;font:18px/1.5 "Courier New",monospace}button,input,a{font:inherit;color:#6f6;background:none;border:0;cursor:pointer}input{border-bottom:1px solid #6f6}button::before{content:"> "}</style>`;
+  state.puzzles.forEach(p => el("button", p.title, screen, () => goPuzzle(p)));
+  if (!guest && !state.puzzles.length) el("p", "(empty)");}
 
 if(location.hash==="#reset"){try{localStorage.removeItem(KEY)}catch(e){}save={token:null};history.replaceState(null,"",location.pathname)}
 const k=new URLSearchParams(location.search).get("k");  // personal invite link
 if(k){if(k!==save.invite)save={token:null,invite:k};store();history.replaceState(null,"",location.pathname)}
 const skipStartup=location.hash==="#return";
-if(skipStartup)history.replaceState(null,"",location.pathname+location.search);
+if(skipStartup){document.documentElement.classList.add("instant","on");history.replaceState(null,"",location.pathname+location.search)}
 boot(skipStartup);
 </script>

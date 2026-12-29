@@ -61,6 +61,33 @@ Deno.serve(async (req) => {
     return reply({ ok: !error });
   }
 
+  if (b.action === "advance") {
+    const currentId = Number(b.puzzleId);
+    if (!Number.isSafeInteger(currentId) || !ids.includes(currentId)) return reply({ error: "locked" }, 403);
+
+    const { data: next, error: nextError } = await db.from("puzzles")
+      .select("id,filename").gt("id", currentId).order("id").limit(1).maybeSingle();
+    if (nextError) {
+      console.error(nextError);
+      return reply({ error: "next_puzzle_lookup_failed" }, 500);
+    }
+    if (!next) return reply({ error: "no_next_puzzle" }, 404);
+
+    const { error: solveError } = await db.from("progress").update({ solved: true })
+      .eq("player", player.name).eq("puzzle_id", currentId);
+    if (solveError) {
+      console.error(solveError);
+      return reply({ error: "puzzle_completion_failed" }, 500);
+    }
+    const { error: unlockError } = await db.from("progress").upsert(
+      { player: player.name, puzzle_id: next.id }, { ignoreDuplicates: true });
+    if (unlockError) {
+      console.error(unlockError);
+      return reply({ error: "next_puzzle_unlock_failed" }, 500);
+    }
+    return reply({ ok: true, puzzleId: next.id, filename: next.filename });
+  }
+
   if (b.action === "state") {
     const { data: rowsP } = await db.from("puzzles").select("id,title,filename,reward_file,reward_content").in("id", ids).order("id");
     const puzzles = (rowsP ?? []).map((p) => ({ id: p.id, title: p.title, filename: p.filename,
@@ -72,6 +99,15 @@ Deno.serve(async (req) => {
     return reply({ name: player.name, board: player.see_board, puzzles, mail: personal(mail, player).map((m) => ({ ...m, read: seen.has(m.id) })) });
   }
   if (!ids.includes(b.id)) return reply({ error: "locked" }, 403);
+  if (b.action === "redirect") {
+    const { data: file, error } = await db.from("puzzles").select("redirect").eq("id", b.id).maybeSingle();
+    if (error) {
+      console.error(error);
+      return reply({ error: "redirect_lookup_failed" }, 500);
+    }
+    if (!file?.redirect) return reply({ error: "redirect_missing" }, 404);
+    return reply({ redirect: file.redirect });
+  }
   const { data: p } = await db.from("puzzles").select("html,answer,reward_file").eq("id", b.id).single();
   if (!p) return reply({ error: "missing" }, 404);
   if (b.action === "open") return reply({ html: p.html });

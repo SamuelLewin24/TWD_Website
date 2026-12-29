@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Chaos</title>
+  <link rel="stylesheet" href="crt.css">
+  <style>
+    body{background:#000;color:#6f6;font:18px/1.5 "Courier New",monospace}
+    h1{font-size:1.4em;margin:0 0 1.5em}
+    h1 a{display:inline;width:auto;max-width:none;margin:0;padding:0;color:inherit;text-decoration:none}
+    h1 a::before{content:none}
+    h1 a:hover{background:none;color:inherit;text-shadow:inherit;cursor:inherit}
+    p{white-space:pre-wrap;margin:0}
+    main#screen,body::before,html::before,html::after{clip-path:inset(0 round var(--round))}
+  </style>
+</head>
+<body>
+  <main id="screen">
+    <button id="back" class="back" type="button">&lt; back</button>
+    <p id="initializing" class="status">INITIALIZING</p>
+    <h1 id="quote" hidden></h1>
+    <section id="transmission" aria-label="Scrambled transmission" hidden></section>
+  </main>
+  <script src="sfx.js"></script>
+  <script>
+    const quote = document.getElementById("quote");
+    const transmission = document.getElementById("transmission");
+    const initializing = document.getElementById("initializing");
+    document.getElementById("back").addEventListener("click", () => {
+      location.href = "index.html#return";
+    });
+    const words = [
+      "Thus it is that in war the victorious strategist only seeks battle after the victory has been won, whereas he who is destined to defeat first fights and afterwards looks for victory.",
+      "- Sun Tzu, The Art of War",
+    ];
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    async function type(node, text) {
+      for (const character of text) {
+        node.append(document.createTextNode(character));
+        if (!reducedMotion) {
+          if (typeof sfx === "function") sfx("type");
+          await new Promise(resolve => setTimeout(resolve, 8));
+        }
+      }
+    }
+
+    async function boot() {
+      if (typeof sfx === "function") sfx("initializing");
+      if (reducedMotion) {
+        initializing.textContent = "LOADING\n" + "▮".repeat(12);
+      } else {
+        for (let i = 1; i <= 12; i++) {
+          initializing.textContent = "LOADING\n" + "▮".repeat(i) + "▯".repeat(12 - i);
+          await new Promise(resolve => setTimeout(resolve, 180));
+        }
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+      initializing.remove();
+      quote.hidden = false;
+      transmission.hidden = false;
+      await type(quote, "Tactical Dispositions, 4:15");
+
+      for (const wordsLine of words) {
+        const line = document.createElement("p");
+        line.textContent = "> ";
+        transmission.append(line);
+        await type(line, wordsLine);
+      }
+    }
+
+    boot();
+  </script>
+</body>
+</html>

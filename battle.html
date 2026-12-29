@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Chaos</title>
+  <link rel="stylesheet" href="crt.css">
+  <style>
+    body{background:#000;color:#6f6;font:18px/1.5 "Courier New",monospace}
+    h1{font-size:1.4em;margin:0 0 1.5em}
+    h1 a{display:inline;width:auto;max-width:none;margin:0;padding:0;color:inherit;text-decoration:none}
+    h1 a::before{content:none}
+    h1 a:hover{background:none;color:inherit;text-shadow:inherit;cursor:inherit}
+    p{white-space:pre-wrap;margin:0}
+    main#screen,body::before,html::before,html::after{clip-path:inset(0 round var(--round))}
+  </style>
+</head>
+<body>
+  <main id="screen">
+    <button id="back" class="back" type="button">&lt; back</button>
+    <p id="initializing" class="status">INITIALIZING</p>
+    <h1 id="quote" hidden></h1>
+    <section id="transmission" aria-label="Scrambled transmission" hidden></section>
+  </main>
+  <script src="sfx.js"></script>
+  <script>
+    const quote = document.getElementById("quote");
+    const transmission = document.getElementById("transmission");
+    const initializing = document.getElementById("initializing");
+    const API = "https://lkhwamkarwgmcyrxjrvu.supabase.co/functions/v1/smart-api";
+    const puzzleId = 1;
+    document.getElementById("back").addEventListener("click", () => {
+      location.href = "index.html#return";
+    });
+    const words = [
+      "All warfare is based on deception.",
+      "- Sun Tzu, The Art of War",
+      "",
+      "but you are not deceived easily, you have proven yourself to be an intelligent strategist.",
+      "You may pass now, but remember, no two victories are ever won the same way, and the cleverest paths are often the ones no one expects you to take."
+    ];
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    async function type(node, text) {
+      for (const character of text) {
+        node.append(document.createTextNode(character));
+        if (!reducedMotion) {
+          if (typeof sfx === "function") sfx("type");
+          await new Promise(resolve => setTimeout(resolve, 8));
+        }
+      }
+    }
+
+    async function unlockNext() {
+      const saved = JSON.parse(localStorage.getItem("hunt-save") || "{}");
+      if (!saved.token) throw new Error("sign in to unlock the next file");
+
+      const response = await fetch(API, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "advance", token: saved.token, puzzleId })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
+      return result;
+    }
+
+    async function downloadNext(button) {
+      const bar = document.createElement("p");
+      button.replaceWith(bar);
+      sfxLoop("download");
+      const request = unlockNext().then(
+        result => ({ result }),
+        error => ({ error })
+      );
+
+      for (let percent = 0; ; percent = Math.min(100, percent + 5)) {
+        const filled = Math.floor(percent / 5);
+        bar.textContent = "▮".repeat(filled) + "▯".repeat(20 - filled) + `  ${percent}%`;
+        if (percent === 100) break;
+        await new Promise(resolve => setTimeout(resolve, 90));
+      }
+
+      const outcome = await request;
+      sfxStop("download");
+      if (outcome.error) {
+        sfx("error");
+        console.error("Could not unlock the next puzzle", outcome.error);
+        bar.textContent = "download failed: " + (outcome.error.message || "unknown error");
+        const retry = document.createElement("button");
+        retry.textContent = "retry";
+        retry.addEventListener("click", () => {
+          bar.remove();
+          downloadNext(retry);
+        });
+        bar.after(retry);
+        return;
+      }
+
+      sfx("success");
+      bar.textContent = `${outcome.result.filename} added to file explorer\nNext email will appear in your inbox when you return.`;
+    }
+
+    async function boot() {
+      if (typeof sfx === "function") sfx("initializing");
+      if (reducedMotion) {
+        initializing.textContent = "LOADING\n" + "▮".repeat(12);
+      } else {
+        for (let i = 1; i <= 12; i++) {
+          initializing.textContent = "LOADING\n" + "▮".repeat(i) + "▯".repeat(12 - i);
+          await new Promise(resolve => setTimeout(resolve, 180));
+        }
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+      initializing.remove();
+      quote.hidden = false;
+      transmission.hidden = false;
+      await type(quote, "Laying Plans, 1:18");
+
+      for (const wordsLine of words) {
+        const line = document.createElement("p");
+        line.textContent = "> ";
+        transmission.append(line);
+        await type(line, wordsLine);
+      }
+
+      const button = document.createElement("button");
+      button.textContent = "download next file";
+      button.addEventListener("click", () => downloadNext(button));
+      transmission.append(button);
+    }
+
+    boot();
+  </script>
+</body>
+</html>
