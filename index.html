@@ -52,11 +52,13 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function type(node,text){let skip=false;const s=()=>skip=true;addEventListener("click",s);
   for(let i=0;i<text.length&&!skip;i++){node.textContent+=text[i];sfx("type");await wait(20)}
   node.textContent=text;removeEventListener("click",s)}
-async function boot(){
-  await wait(1000);document.documentElement.classList.add("on");sfx("powerOn");sfxLoop("hum");await wait(1400);
-  const p=el("p","NO SIGNAL");p.className="status";sfx("noSignal");await wait(1800);sfx("initializing");
-  for(let i=1;i<=12;i++){p.textContent="INITIALIZING\n"+"▮".repeat(i)+"▯".repeat(12-i);await wait(180)}
-  await wait(400);enter()}
+async function boot(skipStartup=false){
+  if(!skipStartup){
+    await wait(1000);document.documentElement.classList.add("on");sfx("powerOn");sfxLoop("hum");await wait(1400);
+    const p=el("p","NO SIGNAL");p.className="status";sfx("noSignal");await wait(1800);sfx("initializing");
+    for(let i=1;i<=12;i++){p.textContent="INITIALIZING\n"+"▮".repeat(i)+"▯".repeat(12-i);await wait(180)}
+    await wait(400)}
+  enter()}
 async function intro(){clear();
   await type(el("h1",""),"Did you miss me?");await wait(2000);await type(el("p",""),INTRO);
   el("button","Read and Accept EULA",screen,eula)}
@@ -153,5 +155,7 @@ const DISK_STYLE=`<style>body{background:#031008;color:#6f6;font:18px/1.5 "Couri
 if(location.hash==="#reset"){try{localStorage.removeItem(KEY)}catch(e){}save={token:null};history.replaceState(null,"",location.pathname)}
 const k=new URLSearchParams(location.search).get("k");  // personal invite link
 if(k){if(k!==save.invite)save={token:null,invite:k};store();history.replaceState(null,"",location.pathname)}
-boot();
+const skipStartup=location.hash==="#return";
+if(skipStartup)history.replaceState(null,"",location.pathname+location.search);
+boot(skipStartup);
 </script>
