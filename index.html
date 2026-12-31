@@ -34,14 +34,14 @@ function store(){try{localStorage.setItem(KEY,JSON.stringify(save))}catch(e){}}
 async function api(action,data={}){const r=await fetch(API,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,token:save.token,...data})});
   if(!r.ok&&r.status!==401)throw new Error(r.status);return r.json()}
 const label=f=>f==="agreement"?"agreement.exe":f;
-const saved=f=>f==="agreement"?!!(save.agreement||save.token):state.puzzles.some(p=>p.filename===f);
+const saved=f=>state.docs?.some(d=>d.slug===f)?true:f==="agreement"?!!(save.agreement||save.token):state.puzzles.some(p=>p.filename===f);
 function saveButton(file){
   if(saved(file))return el("p",file==="agreement"&&save.token?"agreement signed":label(file)+" is in your file explorer");
   const b=el("button","download "+label(file),screen,()=>fetchFile(file,b));return b}
 async function fetchFile(file,btn){
   const bar=el("p","");btn.replaceWith(bar);sfxLoop("download");
   const total=2+[...file].reduce((n,c)=>n+c.charCodeAt(0),0)%300/10;  // made-up but stable size
-  const job=(file==="agreement"?Promise.resolve({ok:true}):api("download",{filename:file})).then(
+  const job=(file==="agreement"?Promise.resolve({ok:true}):(DOCS.includes(file)?twd("save",{slug:file}):api("download",{filename:file}))).then(
     result=>({result}),error=>({error}));
   for(let p=0;;p=Math.min(100,p+2+Math.random()*6)){
     const n=Math.floor(p/5);bar.textContent="▮".repeat(n)+"▯".repeat(20-n)+`  ${Math.floor(p)}%\n${(total*p/100).toFixed(1)} / ${total.toFixed(1)} MB`;
@@ -157,6 +157,9 @@ function clear(){view++;screen.textContent=""}
 function signOut(){save={token:null};state={puzzles:[],mail:[],name:""};seenMail.clear();store();try{sessionStorage.removeItem("hunt-state")}catch(e){}}
 async function refresh(){const s=await api("state",{invite:save.invite});
   if(s.error){const {invite}=save;signOut();save.invite=invite;store();return refresh()}  // stale sign-in: carry on as a guest
+  if(save.token){const x=await twd("home");if(!x.error){
+    s.mail=x.admin?x.mail:[...s.mail,...x.mail];s.puzzles=x.admin?[]:s.puzzles.filter(p=>p.id!==2);
+    s.docs=x.files;s.sam=x.admin;s.admin=false}}  // admin controls now live in the file explorer
   state=s;try{sessionStorage.setItem("hunt-state",JSON.stringify(s))}catch(e){}}
 async function enter(){
   try{await refresh();showHome(true);if(state.mail.some(isUnread))sfx("newMail")}
@@ -167,7 +170,7 @@ function showHome(animate){
   const inbox=el("button",label(),screen,mail),others=[inbox,el("button","File explorer",screen,files)];
   if(state.board)others.push(el("button","Leaderboard",screen,leaderboard));
   if(state.admin)others.push(el("button","Admin Controls",screen,()=>adminControls()));
-  others.push(el("button","Power off",screen,powerOff));
+  others.push(el("button","Power off & Sign out",screen,powerOff));
   if(animate){
     const texts=others.map(b=>{const t=b.textContent;b.textContent="";b.style.visibility="hidden";return t});
     (async()=>{await wait(500);
@@ -180,12 +183,12 @@ async function powerOff(){
   sfxStop("hum");sfxStop("download");sfx("powerOff");
   signOut();view++;document.documentElement.classList.remove("instant");document.documentElement.classList.add("off");await wait(900);
   window.close();  // browsers usually block this for tabs the player opened
-  el("p","It is now safe to close this tab.",document.body).className="goodbye"}
+  el("p","Goodbye.",document.body).className="goodbye"}
 function page(title){clear();el("button","< back",screen,home).className="back";el("h2",title)}
 function mail(){page("Mail");[...state.mail].reverse().forEach(m=>el("button",(isUnread(m)?"* ":"")+m.subject,screen,()=>{
   if(isUnread(m)){seenMail.add(m.id);api("read",{mailId:m.id}).catch(()=>{})}
   page(m.subject);el("p",m.body.replace("{name}",state.name||"stranger"));
-  if(m.file)saveButton(m.file)}))}
+  if(m.file)m.file.split(",").forEach(f=>saveButton(f))}))}
 async function leaderboard(){page("Leaderboard");const v=view,msg=el("p","loading...");
   try{const {rows}=await api("leaderboard");if(v!==view)return;
     msg.textContent=boardText(rows)}
@@ -251,6 +254,25 @@ const k=new URLSearchParams(location.search).get("k");  // personal invite link
 if(k){if(k!==save.invite)save={token:null,invite:k};store();history.replaceState(null,"",location.pathname)}
 const skipStartup=location.hash==="#return";
 if(skipStartup){document.documentElement.classList.add("instant","on");history.replaceState(null,"",location.pathname+location.search)}
+// ===== TWD-Corp documents =====
+const DOCS=["handbook","timecard","resignation"];
+async function twd(action,data={}){const r=await fetch(API.replace("smart-api","twd"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,token:save.token,...data})});
+  if(!r.ok&&r.status!==401)throw new Error(r.status);return r.json()}
+const DOC_STYLE=`<style>body{background:#031008;color:#6f6;font:16px/1.5 "Courier New",monospace}table{border-collapse:collapse}input,button{font:inherit;color:#6f6;background:none;border:0;border-bottom:1px solid #6f6}</style>`;
+let docFrame,docSlug;
+function showDoc(html){docFrame?.remove();docFrame=el("iframe","");docFrame.sandbox="allow-scripts";docFrame.style.cssText="width:100%;height:60vh;border:0";docFrame.srcdoc=DOC_STYLE+html}
+async function openDoc(d){page(d.title);const v=view;
+  try{const r=await twd("open",{slug:d.slug});if(v!==view)return;
+    if(r.url)location.href=r.url;else if(r.controls)adminControls();else{docSlug=d.slug;showDoc(r.html)}}
+  catch(e){el("p","could not open file")}}
+addEventListener("message",async e=>{if(!docFrame||e.source!==docFrame.contentWindow||typeof e.data?.answer!=="string")return;
+  const r=await twd("answer",{slug:docSlug,value:e.data.answer});
+  if(r.html)showDoc(r.html);else docFrame.contentWindow.postMessage(r.message||"Access denied.","*")});
+const baseFiles=files;
+files=function(){
+  if(state.sam)page("File explorer");else{baseFiles();if(state.docs?.length)[...screen.querySelectorAll("p")].find(p=>p.textContent==="(empty)")?.remove()}
+  (state.docs||[]).forEach(d=>el("button",d.title,screen,()=>openDoc(d)))};
+
 if(skipStartup){  // back from a puzzle: draw the home screen straight from the last known state
   try{state=JSON.parse(sessionStorage.getItem("hunt-state"))||state}catch(e){}
   sfxLoop("hum");home()}
