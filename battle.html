@@ -84,8 +84,8 @@
       sfxStop("download");
       if (outcome.error) {
         sfx("error");
-        console.error("Could not unlock the next puzzle", outcome.error);
-        bar.textContent = "download failed: " + (outcome.error.message || "unknown error");
+        console.error("Could not save progress", outcome.error);
+        bar.textContent = "save failed: " + (outcome.error.message || "unknown error");
         const retry = document.createElement("button");
         retry.textContent = "retry";
         retry.addEventListener("click", () => {
@@ -97,7 +97,7 @@
       }
 
       sfx("success");
-      bar.textContent = (outcome.result.filename ? `${outcome.result.filename} added to file explorer` : "Victory recorded.") + "\nNext email will appear in your inbox when you return.";
+      bar.textContent = ("Progress Saved") + "\nCorperate would like to remind you to regularly check your inbox for news and updates";
     }
 
     async function boot() {
@@ -115,7 +115,7 @@
       }
 
       const button = document.createElement("button");
-      button.textContent = "download next file";
+      button.textContent = "Save Progress";
       button.addEventListener("click", () => downloadNext(button));
       transmission.append(button);
     }

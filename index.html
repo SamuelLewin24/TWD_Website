@@ -118,12 +118,14 @@ async function eula(){clear();await wait(0);  // let the opening click finish fi
     busy=false}}
 
 async function account(){clear();
+  await refresh().catch(()=>{});  // finds out whether this link already has an account
   await type(el("p",""),"no user accounts found");await wait(1500);clear();
-  el("h2","Add User");
+  el("h2",state.invited&&!state.hasAccount?"Add User":"Sign In");
   const field=(name,kind)=>{const row=el("p",name+": "),i=el("input","",row);i.type=kind;i.setAttribute("aria-label",name);
     i.autocapitalize="off";i.onkeydown=e=>{if(e.key==="Enter")submit()};return i};
   const user=field("username","text"),pass=field("password","password");
   el("button","confirm",screen,()=>submit());
+  if(!state.invited)el("button","I'm only here to spectate",screen,spectate);
   const line=el("p","");let busy=false;
   async function say(text){line.textContent="";await type(line,text)}
   async function submit(){if(busy)return;busy=true;
@@ -134,6 +136,12 @@ async function account(){clear();
       sfx("error");await say(r.message||"Username or password not accepted.")}
     catch(e){await say("Connection lost. Try again.")}
     busy=false}}
+
+const boardText=rows=>rows.map((r,i)=>`${i+1}. ${r.name.padEnd(14)} | solved ${r.solved}  unlocked ${r.unlocked}  time ${r.time}`).join("\n");
+async function spectate(){clear();el("h2","Leaderboard");const v=view,msg=el("p","loading...");
+  el("button","< back",screen,account).className="back";
+  try{const {rows}=await api("spectate");if(v===view)msg.textContent=boardText(rows)}
+  catch(e){msg.textContent="leaderboard unavailable"}}
 
 const asciiHello = String.raw`
  _   _      _ _       
@@ -158,6 +166,7 @@ function showHome(animate){
   const label=()=>`Mail (${state.mail.filter(isUnread).length})`;
   const inbox=el("button",label(),screen,mail),others=[inbox,el("button","File explorer",screen,files)];
   if(state.board)others.push(el("button","Leaderboard",screen,leaderboard));
+  if(state.admin)others.push(el("button","Admin Controls",screen,()=>adminControls()));
   others.push(el("button","Power off",screen,powerOff));
   if(animate){
     const texts=others.map(b=>{const t=b.textContent;b.textContent="";b.style.visibility="hidden";return t});
@@ -179,8 +188,24 @@ function mail(){page("Mail");[...state.mail].reverse().forEach(m=>el("button",(i
   if(m.file)saveButton(m.file)}))}
 async function leaderboard(){page("Leaderboard");const v=view,msg=el("p","loading...");
   try{const {rows}=await api("leaderboard");if(v!==view)return;
-    msg.textContent=rows.map((r,i)=>`${i+1}. ${r.name.padEnd(14)} | solved ${r.solved}  unlocked ${r.unlocked}`).join("\n")}
+    msg.textContent=boardText(rows)}
   catch(e){msg.textContent="leaderboard unavailable"}}
+async function adminControls(){clear();let changed=false,busy=false;
+  el("button","< back",screen,()=>changed?evict():home()).className="back";
+  el("h2","Admin Controls");el("p","administrator");
+  const v=view,list=el("div",""),msg=el("p","loading...");
+  function draw(users){list.textContent="";msg.textContent=users.length?"":"no eligible users";
+    users.forEach(u=>el("button",`[${u.administrator?"x":" "}] ${u.nickname||u.name}`,list,async()=>{
+      if(busy)return;busy=true;changed=true;
+      try{const r=await api("admin_set",{name:u.name,value:!u.administrator});if(v===view)draw(r.users)}
+      catch(e){msg.textContent="update failed"}
+      busy=false}))}
+  try{const r=await api("admin_list");if(v===view)draw(r.users)}
+  catch(e){msg.textContent="admin controls unavailable"}}
+async function evict(){
+  showHome();screen.style.pointerEvents="none";await wait(500);
+  clear();await type(el("p",""),"How did you get in here, this account isn't supposed to exist");
+  await wait(2000);powerOff()}
 async function goPuzzle(p){
   page(p.title);const v=view,msg=el("p","");
   const job=api("redirect",{id:p.id}).then(r=>({r}),error=>({error}));  // fetch while the bar runs

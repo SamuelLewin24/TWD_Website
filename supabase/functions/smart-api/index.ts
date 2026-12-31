@@ -21,10 +21,41 @@ async function hashPassword(password: string, salt = hex(crypto.getRandomValues(
 const byInvite = async (invite: unknown) =>
   invite ? (await db.from("players").select("*").eq("invite", invite).maybeSingle()).data : null;
 
+// time from first opening a puzzle to solving it, added up over puzzles. "*" = still running
+function elapsed(mine: any[]) {
+  const timed = mine.filter((d) => d.opened_at && (d.solved_at || !d.solved));
+  if (!timed.length) return "--";
+  const ms = timed.reduce((sum, d) => sum + (d.solved_at ? Date.parse(d.solved_at) : Date.now()) - Date.parse(d.opened_at), 0);
+  const min = Math.floor(ms / 60000);
+  return `${Math.floor(min / 1440)}d${Math.floor(min / 60) % 24}h${min % 60}m` + (timed.some((d) => !d.solved) ? "*" : "");
+}
+async function board(spectator: boolean) {
+  const { data: all } = await db.from("players").select("name,nickname").eq("is_admin", false);
+  const { data: done, error } = await db.from("progress").select("player,solved,opened_at,solved_at");
+  if (error) console.error(error);
+  const rows = (all ?? []).map((p) => {
+    const mine = (done ?? []).filter((d) => d.player === p.name);
+    // the public never sees full names
+    return { name: p.nickname || (spectator ? "anonymous" : p.name), unlocked: mine.length,
+      solved: mine.filter((d) => d.solved).length, time: elapsed(mine) };
+  }).sort((a, z) => z.solved - a.solved || z.unlocked - a.unlocked);
+  return reply({ rows });
+}
+
+// players who have solved puzzle 1
+async function eligible() {
+  const { data: done } = await db.from("progress").select("player").eq("puzzle_id", 1).eq("solved", true);
+  const { data } = await db.from("players").select("name,nickname,administrator")
+    .in("name", (done ?? []).map((d) => d.player)).eq("is_admin", false).order("name");
+  return data ?? [];
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const b = await req.json().catch(() => ({}));
   const clean = (s: unknown) => String(s ?? "").trim().toLowerCase();
+
+  if (b.action === "spectate") return board(true);
 
   if (b.action === "account") {  // sign in, or create an account with an invite link
     const username = clean(b.username), password = String(b.password ?? "");
@@ -37,8 +68,7 @@ Deno.serve(async (req) => {
       return ok ? signIn(found) : deny("Username or password not accepted.");
     }
     const who = await byInvite(b.invite);
-    if (!who) return deny("No such account. A personal invite link is required to make one.");
-    if (who.username) return deny("This invite already has an account.");
+    if (!who || who.username) return deny("Username or password not accepted.");
     const { data: made, error: saveError } = await db.from("players")
       .update({ username, password_hash: await hashPassword(password) })
       .eq("name", who.name).is("username", null).select("name");
@@ -56,20 +86,24 @@ Deno.serve(async (req) => {
   if (b.action === "state" && !b.token) {  // not signed in yet
     const { data: mail } = await db.from("mail").select("id,subject,body,file").eq("after_count", 0).eq("signed_only", false).order("id");
     const { data: who } = b.invite ? await db.from("players").select("*").eq("invite", b.invite).maybeSingle() : { data: null };
-    return reply({ name: "", puzzles: [], mail: personal(mail, who) });
+    return reply({ name: "", puzzles: [], mail: personal(mail, who), invited: !!who, hasAccount: !!who?.username });
   }
   const { data: player } = await db.from("players").select("*").eq("token", b.token).maybeSingle();
   if (!player) return reply({ error: "unknown" }, 401);
 
   if (b.action === "leaderboard") {
     if (!player.see_board) return reply({ error: "forbidden" }, 403);
-    const { data: all } = await db.from("players").select("name,nickname");
-    const { data: done } = await db.from("progress").select("player,solved");
-    const rows = (all ?? []).map((p) => {
-      const mine = (done ?? []).filter((d) => d.player === p.name);
-      return { name: p.nickname || p.name, unlocked: mine.length, solved: mine.filter((d) => d.solved).length };
-    }).sort((a, z) => z.solved - a.solved || z.unlocked - a.unlocked);
-    return reply({ rows });
+    return board(false);
+  }
+
+  if (b.action === "admin_list" || b.action === "admin_set") {
+    if (!player.is_admin) return reply({ error: "forbidden" }, 403);
+    if (b.action === "admin_set") {
+      if (!(await eligible()).some((p) => p.name === b.name)) return reply({ error: "not_eligible" }, 403);
+      const { error } = await db.from("players").update({ administrator: b.value === true }).eq("name", b.name);
+      if (error) { console.error(error); return reply({ error: "update_failed" }, 500); }
+    }
+    return reply({ users: await eligible() });
   }
 
   if (b.action === "read") {
@@ -101,8 +135,8 @@ Deno.serve(async (req) => {
       console.error(nextError);
       return reply({ error: "next_puzzle_lookup_failed" }, 500);
     }
-    const { error: solveError } = await db.from("progress").update({ solved: true })
-      .eq("player", player.name).eq("puzzle_id", currentId);
+    const { error: solveError } = await db.from("progress").update({ solved: true, solved_at: new Date().toISOString() })
+      .eq("player", player.name).eq("puzzle_id", currentId).eq("solved", false);
     if (solveError) {
       console.error(solveError);
       return reply({ error: "puzzle_completion_failed" }, 500);
@@ -124,7 +158,7 @@ Deno.serve(async (req) => {
     const { data: reads, error } = await db.from("mail_reads").select("mail_id").eq("player", player.name);
     if (error) console.error(error);
     const seen = new Set((reads ?? []).map((r) => r.mail_id));
-    return reply({ name: player.name, board: player.see_board, puzzles, mail: personal(mail, player).map((m) => ({ ...m, read: seen.has(m.id) })) });
+    return reply({ name: player.name, board: player.see_board, admin: player.is_admin, puzzles, mail: personal(mail, player).map((m) => ({ ...m, read: seen.has(m.id) })) });
   }
   if (!ids.includes(b.id)) return reply({ error: "locked" }, 403);
   if (b.action === "redirect") {
@@ -134,6 +168,10 @@ Deno.serve(async (req) => {
       return reply({ error: "redirect_lookup_failed" }, 500);
     }
     if (!file?.redirect) return reply({ error: "redirect_missing" }, 404);
+    // start the clock the first time only
+    const { error: clockError } = await db.from("progress").update({ opened_at: new Date().toISOString() })
+      .eq("player", player.name).eq("puzzle_id", b.id).is("opened_at", null).eq("solved", false);
+    if (clockError) console.error(clockError);
     return reply({ redirect: file.redirect });
   }
   return reply({ error: "unknown_action" }, 400);
