@@ -123,6 +123,7 @@ async function account(){clear();
   el("h2",state.invited&&!state.hasAccount?"Add User":"Sign In");
   if(state.hasAccount)el("p","This invite already has an account. Sign in with the username and password you chose.");
   else if(save.invite&&!state.invited)el("p","This invite link is not recognised.");
+  else if(!save.invite)el("p","No invite code detected.");
   const field=(name,kind)=>{const row=el("p",name+": "),i=el("input","",row);i.type=kind;i.setAttribute("aria-label",name);
     i.autocapitalize="off";i.onkeydown=e=>{if(e.key==="Enter")submit()};return i};
   const user=field("username","text"),pass=field("password","password");
@@ -252,7 +253,9 @@ async function files(){
   if(!state.puzzles.length)el("p","(empty)")}
 
 if(location.hash==="#reset"){try{localStorage.removeItem(KEY)}catch(e){}save={token:null};history.replaceState(null,"",location.pathname)}
-const k=new URLSearchParams(location.search).get("k");  // personal invite link
+// personal invite link: ?k=CODE, or #k=CODE for servers that drop the ?k= part
+const k=(new URLSearchParams(location.search).get("k")||new URLSearchParams(location.hash.slice(1)).get("k")||"").trim();
+addEventListener("hashchange",()=>{if(location.hash.startsWith("#k="))location.reload()});
 if(k){if(k!==save.invite)save={token:null,invite:k};store();history.replaceState(null,"",location.pathname)}
 const skipStartup=location.hash==="#return";
 if(skipStartup){document.documentElement.classList.add("instant","on");history.replaceState(null,"",location.pathname+location.search)}
