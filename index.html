@@ -121,6 +121,8 @@ async function account(){clear();
   await refresh().catch(()=>{});  // finds out whether this link already has an account
   await type(el("p",""),"no user accounts found");await wait(1500);clear();
   el("h2",state.invited&&!state.hasAccount?"Add User":"Sign In");
+  if(state.hasAccount)el("p","This invite already has an account. Sign in with the username and password you chose.");
+  else if(save.invite&&!state.invited)el("p","This invite link is not recognised.");
   const field=(name,kind)=>{const row=el("p",name+": "),i=el("input","",row);i.type=kind;i.setAttribute("aria-label",name);
     i.autocapitalize="off";i.onkeydown=e=>{if(e.key==="Enter")submit()};return i};
   const user=field("username","text"),pass=field("password","password");
@@ -132,7 +134,7 @@ async function account(){clear();
     try{const r=await api("account",{username:user.value,password:pass.value,invite:save.invite});
       if(r.token||r.invite){
         if(r.token){save.token=r.token;save.agreement=true}else save.invite=r.invite;
-        store();sfx("success");await say("User accepted.");await wait(900);return enter()}
+        store();sfx("success");await say("User accepted.");await wait(900);return r.token?enter():eula()}  // unsigned players go straight to the EULA
       sfx("error");await say(r.message||"Username or password not accepted.")}
     catch(e){await say("Connection lost. Try again.")}
     busy=false}}
@@ -269,8 +271,10 @@ addEventListener("message",async e=>{if(!docFrame||e.source!==docFrame.contentWi
   const r=await twd("answer",{slug:docSlug,value:e.data.answer});
   if(r.html)showDoc(r.html);else docFrame.contentWindow.postMessage(r.message||"Access denied.","*")});
 const baseFiles=files;
-files=function(){
-  if(state.sam)page("File explorer");else{baseFiles();if(state.docs?.length)[...screen.querySelectorAll("p")].find(p=>p.textContent==="(empty)")?.remove()}
+files=async function(){
+  if(state.sam)page("File explorer");
+  else{const done=baseFiles(),v=view;await done;if(v!==view)return;
+    if(state.docs?.length)[...screen.querySelectorAll("p")].find(p=>p.textContent==="(empty)")?.remove()}
   (state.docs||[]).forEach(d=>el("button",d.title,screen,()=>openDoc(d)))};
 
 if(skipStartup){  // back from a puzzle: draw the home screen straight from the last known state
