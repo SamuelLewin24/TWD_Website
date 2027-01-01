@@ -161,7 +161,8 @@ function signOut(){save={token:null};state={puzzles:[],mail:[],name:""};seenMail
 async function refresh(){const s=await api("state",{invite:save.invite});
   if(s.error){const {invite}=save;signOut();save.invite=invite;store();return refresh()}  // stale sign-in: carry on as a guest
   if(save.token){const x=await twd("home");if(!x.error){
-    s.mail=x.admin?x.mail:[...s.mail,...x.mail];s.puzzles=x.admin?[]:s.puzzles.filter(p=>p.id!==2);
+    s.mail=x.admin?x.mail:[...s.mail,...x.mail.filter(m=>!s.mail.some(a=>a.id===m.id))];  // never list an email twice
+    s.puzzles=x.admin?[]:s.puzzles.filter(p=>p.id!==2);
     s.docs=x.files;s.sam=x.admin;s.admin=false}}  // admin controls now live in the file explorer
   state=s;try{sessionStorage.setItem("hunt-state",JSON.stringify(s))}catch(e){}}
 async function enter(){
@@ -266,10 +267,13 @@ async function twd(action,data={}){const r=await fetch(API.replace("smart-api","
 const DOC_STYLE=`<style>body{background:#031008;color:#6f6;font:16px/1.5 "Courier New",monospace}table{border-collapse:collapse}input,button{font:inherit;color:#6f6;background:none;border:0;border-bottom:1px solid #6f6}</style>`;
 let docFrame,docSlug;
 function showDoc(html){docFrame?.remove();docFrame=el("iframe","");docFrame.sandbox="allow-scripts";docFrame.style.cssText="width:100%;height:60vh;border:0";docFrame.srcdoc=DOC_STYLE+html}
-async function openDoc(d){page(d.title);const v=view;
-  try{const r=await twd("open",{slug:d.slug});if(v!==view)return;
-    if(r.url)location.href=r.url;else if(r.controls)adminControls();else{docSlug=d.slug;showDoc(r.html)}}
-  catch(e){el("p","could not open file")}}
+async function openDoc(d){page(d.title);const v=view,msg=el("p","");
+  const job=twd("open",{slug:d.slug}).then(r=>({r}),error=>({error}));  // fetch while the bar runs
+  for(let i=1;i<=12;i++){msg.textContent="INITIALIZING\n"+"▮".repeat(i)+"▯".repeat(12-i);await wait(60);if(v!==view)return}
+  try{const {r,error}=await job;if(v!==view)return;if(error)throw error;
+    if(r.url)location.href=r.url;  // bar stays up while the page loads
+    else{msg.remove();if(r.controls)adminControls();else{docSlug=d.slug;showDoc(r.html)}}}
+  catch(e){msg.textContent="could not open file"}}
 addEventListener("message",async e=>{if(!docFrame||e.source!==docFrame.contentWindow||typeof e.data?.answer!=="string")return;
   const r=await twd("answer",{slug:docSlug,value:e.data.answer});
   if(r.html)showDoc(r.html);else docFrame.contentWindow.postMessage(r.message||"Access denied.","*")});
