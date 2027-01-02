@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Performance Review</title>
+<style>
+body{background:#031008;color:#6f6;font:18px/1.5 "Courier New",monospace;max-width:720px;margin:auto;padding:20px;text-align:center}
+canvas{width:100%;border:1px solid #6f6;touch-action:none}a{color:#6f6;float:left;text-decoration:none}
+</style>
+<a href="index.html#return">&lt; back</a><br>
+<h2>MANDATORY PERFORMANCE EVALUATION</h2>
+<canvas id="c" width="700" height="220"></canvas>
+<p id="m">Press SPACE or tap to begin being productive.</p>
+<script>
+const API="https://lkhwamkarwgmcyrxjrvu.supabase.co/functions/v1/twd";
+const g=c.getContext("2d"), GROUND=180;
+const OBSTACLES=["MEMO","FORM 88-B","MEETING","STAPLER","KPI","TICKET 0303"];
+const TAUNTS=["Your blink rate is above average.","Smile quota not met.","This jump has been deducted.","S.A.M. is watching.","Do not think about the third floor."];
+let y,vy,t,last,obs,gap,running=false,over=false;
+let tries=0;try{tries=+localStorage.getItem("twd-tries")||0}catch(e){}
+
+function press(){
+  if(over)return;
+  if(!running){running=true;y=0;vy=0;t=0;gap=1;obs=[];last=performance.now();m.textContent="Productivity is mandatory.";requestAnimationFrame(frame);return}
+  if(y===0)vy=620;
+}
+addEventListener("keydown",e=>{if(e.code==="Space"||e.code==="ArrowUp"){e.preventDefault();press()}});
+c.addEventListener("pointerdown",press);
+
+function frame(now){
+  const dt=Math.min((now-last)/1000,.033);last=now;t+=dt;
+  // fair at first, then impossible after 30 seconds
+  const speed=280+t*4+Math.max(0,t-30)*90;
+  y=Math.max(0,y+vy*dt);vy=y>0?vy-1800*dt:0;
+  gap-=dt;
+  if(gap<=0){const label=OBSTACLES[Math.floor(Math.random()*OBSTACLES.length)];obs.push({x:700,label,w:label.length*9+10});
+    gap=Math.max(.35,1.3+Math.random()*.9-Math.max(0,t-30)*.08)}
+  if(Math.floor(t/7)!==Math.floor((t-dt)/7))m.textContent=TAUNTS[Math.floor(Math.random()*TAUNTS.length)];
+  g.clearRect(0,0,700,220);g.fillStyle=g.strokeStyle="#6f6";g.font="15px Courier New";
+  g.fillRect(0,GROUND,700,2);
+  g.fillRect(60,GROUND-y-40,22,40);g.fillRect(65,GROUND-y-54,12,12);
+  let hit=false;
+  for(const o of obs){o.x-=speed*dt;
+    g.strokeRect(o.x,GROUND-28,o.w,28);g.fillText(o.label,o.x+5,GROUND-10);
+    if(o.x<80&&o.x+o.w>64&&y<26)hit=true}
+  obs=obs.filter(o=>o.x+o.w>0);
+  g.fillText("Productivity: "+Math.floor(t*3)+"%",520,24);
+  hit?crash():requestAnimationFrame(frame);
+}
+
+async function crash(){
+  running=false;over=true;tries++;try{localStorage.setItem("twd-tries",tries)}catch(e){}
+  g.font="bold 30px Courier New";g.fillText("PERFORMANCE INADEQUATE",140,80);
+  m.textContent=tries>1?"Again? This has been noted "+tries+" times.":"GAME OVER. Your output has been recorded.";
+  let token=null;try{token=JSON.parse(localStorage.getItem("hunt-save")).token}catch(e){}
+  const report=token?fetch(API,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"crash",token})}).then(r=>r.json()).catch(()=>({})):Promise.resolve({});
+  const [result]=await Promise.all([report,new Promise(r=>setTimeout(r,2800))]);
+  if(result.ok)location.href="index.html#return";
+  else m.textContent="Your failure could not be filed. Go back, sign in and try again.";
+}
+</script>
